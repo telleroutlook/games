@@ -15,7 +15,6 @@
       --dark: #142827;
       --deep: #0d2223;
       --amber: #ffd595;
-      --sea: #0b1f21;
       font: 500 15px/1.6 system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
     }
     *, *::before, *::after { box-sizing: border-box; }
@@ -76,17 +75,11 @@
     .game-card:hover { border-color: var(--amber); transform: translateY(-2px); box-shadow: 0 12px 40px #091b1a80; }
     .game-card:hover .play { color: var(--amber); }
 
-    /* 纯 CSS 场景：海、两座岛、一段栈桥与一盏点亮的信风台灯 */
     .card-art {
       align-self: stretch; min-height: 9rem; border-radius: 5px; overflow: hidden;
-      background:
-        radial-gradient(.4rem .4rem at 84% 62%, #ffe9c0 30%, #ffd59566 62%, transparent 72%),
-        radial-gradient(2.2rem 1.4rem at 84% 64%, #ffd59526, transparent 70%),
-        repeating-linear-gradient(90deg, #d8b47855 0 .3rem, transparent .3rem .55rem) 50% 69% / 20% .14rem no-repeat,
-        radial-gradient(24% 20% at 18% 88%, #1e4237 62%, #16332c 63%, transparent 64%),
-        radial-gradient(24% 20% at 84% 88%, #20473b 62%, #17352d 63%, transparent 64%),
-        repeating-linear-gradient(180deg, #9fd4c414 0 1px, transparent 1px .5rem) 0 100% / 100% 36% no-repeat,
-        linear-gradient(180deg, #123336 0%, #16403c 46%, #0e2a2c 62%, var(--sea) 63%);
+    }
+    .card-art.windward {
+      background: #183c36 url('./windward/cover.webp') 58% 22% / cover no-repeat;
     }
     .card-art.redline {
       background: #382b38 url('./redline/cover.webp') 54% 58% / cover no-repeat;
@@ -118,6 +111,7 @@
     @media (max-width: 40rem) {
       .game-card { grid-template-columns: 1fr; }
       .card-art { min-height: 7.5rem; }
+      .card-art.windward { aspect-ratio: 3 / 1; }
     }
     @media (prefers-reduced-motion: reduce) {
       .game-card, .play { transition: none; }
@@ -140,7 +134,7 @@
     <section class="shelf" aria-labelledby="shelf-title">
       <h2 id="shelf-title">游戏目录</h2>
       <a class="game-card" href="./windward/" aria-label="进入游戏：逆风群岛（Windward）">
-        <div class="card-art" aria-hidden="true"></div>
+        <div class="card-art windward" aria-hidden="true"></div>
         <div class="card-body">
           <h3>逆风群岛 <small>WINDWARD</small></h3>
           <p class="desc">在两座岛之间搭一条路。用风苇和潮珀点亮失联的信风台。</p>
@@ -157,7 +151,7 @@
         <div class="card-art redline" aria-hidden="true"></div>
         <div class="card-body">
           <h3>城市红线 <small>REDLINE</small></h3>
-          <p class="desc">开进霓虹港或赤岭旧城，自由选择街道。事故和违章会扣分，扣满 12 分就出局。</p>
+          <p class="desc">开进霓虹港或赤岭旧城，自由选择街道。事故和违章会扣分，扣满 30 分就出局。</p>
           <ul class="tags">
             <li>开放街区</li>
             <li>两张地图</li>
