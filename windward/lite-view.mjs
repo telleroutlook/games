@@ -62,14 +62,19 @@ export function createLiteView(canvas) {
     const w = Math.max(1, Math.round(width*resolution));
     const h = Math.max(1, Math.round(height*resolution));
     const resized = canvas.width !== w || canvas.height !== h;
+    const cy = Math.cos(yaw), sy = Math.sin(yaw);
+    const animateResidents = world.npcs.some(({ at, moving, attackIn }) => {
+      const dx = at[0] - eye[0], dz = at[2] - eye[2];
+      return (moving || attackIn) && dx*dx + dz*dz < 14*14 && -dx*sy-dz*cy > 0;
+    });
     const pose = [yaw,pitch,...eye,weather,progress].map((n) => n.toFixed(3)).join()
       + `:${ghost ?? ''}:${particles.length}`;
-    if (!dirty && !resized && (now-lastDraw < 25 || (!particles.length && pose === previousPose && now-lastDraw < 125))) return;
+    if (!dirty && !resized && (now-lastDraw < 25
+      || (!animateResidents && !particles.length && pose === previousPose && now-lastDraw < 125))) return;
     previousPose = pose;
     lastDraw = now;
     dirty = false;
     if (resized) { canvas.width = w; canvas.height = h; }
-    const cy = Math.cos(yaw), sy = Math.sin(yaw);
     const cp = Math.cos(pitch), sp = Math.sin(pitch);
     const focal = h/2/Math.tan(35*Math.PI/180);
     const night = weather > .53;
@@ -107,8 +112,12 @@ export function createLiteView(canvas) {
       if (x < -30 || x > w+30) return;
       queue.push({ depth: point[2], actor: [x,y,size*focal/point[2],color,name] });
     }
-    const [gx,gy,gz] = world.map.npc.position;
-    actor([gx+Math.sin(time*.8)*.33,gy+.69,gz], '#63b4a8', world.map.npc.name, .57);
+    for (const npc of world.npcs) {
+      if (!npc.available) continue;
+      const [x,y,z] = npc.at;
+      const bob = npc.moving ? Math.abs(Math.sin(npc.stride)) * .07 : Math.sin(time*2.7) * .022;
+      actor([x,y+.69+bob,z], npc.attackIn ? '#ffc28a' : npc.profile.color, npc.profile.name, .57);
+    }
     if (storm && !world.lit) actor(world.wisp, '#d69bed', '风灵', .55);
     for (const peer of world.peers.values()) {
       actor([peer.at[0],peer.at[1]+.74,peer.at[2]], '#d29269', peer.name, .64);

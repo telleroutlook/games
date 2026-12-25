@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { MAPS } from '../windward/maps.mjs';
 import {
-  bridgeCell, canIgnite, craft, createWorld, dig, litCount, place, serialize, stepPlayer, stepWisp,
+  bridgeCell, canIgnite, craft, createWorld, dig, litCount, nearestResident, place, serialize,
+  stepPlayer, stepResidents, stepWisp,
 } from '../windward/engine.mjs';
 
 const routes = {
@@ -86,4 +87,50 @@ test('a crouched player can place a bridge block just under their feet', () => {
   assert.deepEqual(spot, [16, 4, 22]);
   assert.equal(place(world, spot, 'plank'), true);
   assert.equal(place(world, [16, 5, 22], 'plank'), false);
+});
+
+test('a resident walks up to the player and avoids edited terrain', () => {
+  const map = MAPS[0];
+  const world = createWorld({ ...map, npcs: [map.npcs[0]] });
+  const guide = world.npcs[0];
+  world.player.at = [16.5,5,34.5];
+  const eye = [16.5,6.59,34.5];
+  const aim = [0,0,-1];
+  assert.equal(nearestResident(world, eye), null);
+  for (let frame = 0; frame < 130; frame += 1) stepResidents(world, .02, eye, aim);
+  assert.equal(nearestResident(world, eye, 3, aim), guide);
+  assert.ok(guide.at[2] > guide.profile.position[2] + 1);
+
+  const [x,y,z] = guide.at.map(Math.floor);
+  assert.equal(dig(world, [x,y-1,z]), true);
+  for (let frame = 0; frame < 100; frame += 1) {
+    stepResidents(world, .02, eye, [0,0,1]);
+    const [gx,gy,gz] = guide.at.map(Math.floor);
+    assert.ok(guide.available);
+    assert.ok(world.cells.has(`${gx},${gy-1},${gz}`));
+    assert.ok(!world.cells.has(`${gx},${gy},${gz}`));
+  }
+});
+
+test('a guard warns and winds up before attacking, and a lamp cancels the strike', () => {
+  const world = createWorld(MAPS[0]);
+  world.player.at = [50.5,5,39.5];
+  const eye = [50.5,6.59,39.5];
+  const tick = () => stepResidents(world, .02, eye, [-1,0,0]);
+  assert.equal(tick()?.kind, 'warning');
+  const waitFor = (kind) => {
+    for (let frame = 0; frame < 200; frame += 1) {
+      if (tick()?.kind === kind) return;
+    }
+    assert.fail(`guard should emit ${kind}`);
+  };
+  waitFor('windup');
+  assert.equal(world.player.hp, 5);
+  world.inventory.lamp = 1;
+  assert.ok(place(world, [50,5,40], 'lamp'));
+  for (let frame = 0; frame < 100; frame += 1) assert.notEqual(tick()?.kind, 'hit');
+  assert.equal(world.player.hp, 5);
+  assert.ok(dig(world, [50,5,40]));
+  waitFor('hit');
+  assert.equal(world.player.hp, 4);
 });

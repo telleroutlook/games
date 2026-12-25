@@ -1,7 +1,7 @@
 import { MAPS } from './maps.mjs';
 import {
   belt, blocks, bridgeCell, campFloor, canCraft, canDig, canIgnite, canPlace, craft, createWorld, dig, key, litCount, place,
-  recipes, serialize, stepPlayer, stepWisp, trace,
+  nearestResident, recipes, serialize, stepPlayer, stepResidents, stepWisp, trace,
 } from './engine.mjs';
 import { createLiteView } from './lite-view.mjs';
 import { createGamepad } from './gamepad.mjs';
@@ -50,8 +50,6 @@ let liteFrameId;
 let previousLiteTime;
 let playing = false;
 let messageUntil = 0;
-let linesRead = 0;
-let greeted = false;
 let wispHits = 0;
 let wispAway = 0;
 let drag = null;
@@ -118,8 +116,6 @@ function setupWorld(map, saved) {
   yaw = map.yaw;
   pitch = -0.11;
   elapsed = 0;
-  linesRead = 0;
-  greeted = false;
   wispHits = 0;
   wispAway = 0;
   target = null;
@@ -211,7 +207,7 @@ function play() {
   const tip = input === 'touch' ? '拖动画面转向。长按「采集」可收集材料，靠近织风者可对话。'
     : socket && input === 'keyboard' ? '点击画面锁定鼠标，也可以拖动转向。找织风者问路，或先采木。'
     : '找织风者问路，或先采集附近的云杉木。';
-  say(tip, 8);
+  say(tip, 4);
 }
 
 function leave() {
@@ -241,19 +237,20 @@ function select(index) {
 const distance = (a, b) => Math.hypot(...a.map((coordinate, i) => coordinate - b[i]));
 const center = (at) => at.map((v) => v + 0.5);
 
-function focusKind() {
-  if (distance(world.player.at, world.map.npc.position) < 3) return 'guide';
-  if (distance(world.player.at, center(world.map.core)) < 3.4) return 'core';
-  return '';
+function interaction(eye) {
+  const npc = nearestResident(world, eye, 3, aim) ?? nearestResident(world, eye);
+  const coreRange = distance(world.player.at, center(world.map.core));
+  const core = coreRange < 3.4 && (!npc || coreRange < distance(world.player.at, npc.at));
+  return { npc: core ? null : npc, core };
 }
 
 function interact() {
-  const kind = focusKind();
-  if (kind === 'guide') {
-    const { npc } = world.map;
-    greeted = true;
-    say(`${npc.name} · ${npc.lines[linesRead++ % npc.lines.length]}`, 10);
-  } else if (kind === 'core') {
+  const { npc, core } = interaction(playerEye());
+  if (npc) {
+    const { name, lines } = npc.profile;
+    npc.greeted = true;
+    say(`${name} · ${lines[npc.linesRead++ % lines.length]}`, 10);
+  } else if (core) {
     if (litCount(world) < world.map.sockets.length) {
       say('在三个发光方框内各放一盏风灯，再启动信风台。');
     } else if (canIgnite(world)) {
@@ -409,6 +406,29 @@ function moveWisp(dt, storm) {
   syncHud();
 }
 
+function reportResidentEvent(event) {
+  if (!event) return;
+  const name = event.npc.profile.name;
+  switch (event.kind) {
+    case 'warning':
+      say(`${name}发现了你。离开这片海岸，或靠近风灯。`, 4);
+      break;
+    case 'windup':
+      say(`${name}准备攻击，快退开！`, 2);
+      break;
+    case 'hit':
+      say(`遭到${name}袭击。`, 3);
+      syncHud();
+      break;
+    case 'knocked-out':
+      lastPose = null;
+      transmit({ kind: 'respawn' });
+      say(`${name}把你赶回了营地。风灯附近可以躲避雾盗。`);
+      syncHud();
+      break;
+  }
+}
+
 function attackWisp(eye, storm) {
   if (!storm || world.lit || wispAway > elapsed) return false;
   const relative = world.wisp.map((n,i) => n - eye[i]);
@@ -473,6 +493,12 @@ function frame(delta) {
     aimAt(eye);
     updateMining(dt, eye);
     if (placeSources.size) placeBlock();
+    const event = stepResidents(world, dt, eye, aim);
+    reportResidentEvent(event);
+    if (event?.kind === 'knocked-out') {
+      eye = playerEye();
+      aimAt(eye);
+    }
     feedback.step(dt);
   } else {
     target = null;
@@ -482,15 +508,18 @@ function frame(delta) {
     mined = '';
   }
   if (playing) {
-    const focus = active && focusKind();
-    if (focus === 'guide' && !greeted && elapsed > messageUntil) {
-      greeted = true;
-      say(`${world.map.npc.name} · ${world.map.npc.greeting}`);
+    const { npc, core } = active ? interaction(eye) : {};
+    if (active && elapsed > messageUntil) {
+      const greeter = nearestResident(world, eye, 3.6, aim);
+      if (greeter && !greeter.greeted) {
+        greeter.greeted = true;
+        say(`${greeter.profile.name} · ${greeter.profile.greeting}`);
+      }
     }
     const interactKey = { touch: '交互', keyboard: 'F', gamepad: 'X' }[input];
     const placeKey = { touch: '放置', keyboard: '右键', gamepad: 'LT' }[input];
-    text('prompt', bridgePreview ? `${placeKey} · 延伸栈道` : focus === 'guide'
-      ? `${interactKey} · 与${world.map.npc.name}对话` : focus === 'core' ? `${interactKey} · 查看信风台` : '');
+    text('prompt', bridgePreview ? `${placeKey} · 延伸栈道` : npc
+      ? `${interactKey} · 与${npc.profile.name}对话` : core ? `${interactKey} · 查看信风台` : '');
     text('aim', target
       ? campFloor(world.map, target.at) ? '营地地基' : blocks[target.id].name
       : '');
@@ -503,7 +532,7 @@ function frame(delta) {
     if (elapsed > messageUntil && $('message').textContent) $('message').textContent = '';
   }
   view.draw({ world, yaw, pitch: look, eye, target, ghost, progress, particles: feedback.particles,
-    weather: breeze, storm: storm && wispAway <= elapsed, time: elapsed, forecast: !playing, paused: playing && !active });
+    weather: breeze, storm: storm && wispAway <= elapsed, time: elapsed });
 }
 
 function transmit(message) {

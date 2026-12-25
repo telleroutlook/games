@@ -41,7 +41,12 @@ export function createWorld(map, saved) {
     }
   }
   const player = { at: [...map.spawn], vy: 0, grounded: false, hp: 5, hurt: 0 };
-  return { map, cells, changes, inventory, player, wisp: [...map.wisp],
+  const npcs = map.npcs.map((profile) => ({
+    profile, at: [...profile.position], yaw: 0, stride: 0, moving: false, available: true,
+    waypoint: null, patrol: 0, retry: 0, greeted: false, linesRead: 0,
+    engaging: false, alert: false, attackIn: 0, cooldown: 0,
+  }));
+  return { map, cells, changes, inventory, player, npcs, wisp: [...map.wisp],
     lit: Boolean(saved?.lit && litCount({ cells, map }) === map.sockets.length) };
 }
 
@@ -210,6 +215,187 @@ export function trace(cells, origin, vector, reach = 5.4) {
     next[axis] += delta[axis];
   }
   return null;
+}
+
+const cardinal = [[1,0], [0,1], [-1,0], [0,-1]];
+const patrolStops = [[3,-2], [2,3], [-3,2], [-2,-3]];
+const separation = (a, b) => Math.hypot(a[0] - b[0], a[2] - b[2]);
+const cellCenter = ([x, y, z]) => [Math.floor(x) + .5, y, Math.floor(z) + .5];
+
+function walkable(cells, [x, y, z]) {
+  x = Math.floor(x);
+  z = Math.floor(z);
+  return cells.has(key(x, y - 1, z)) && !cells.has(key(x, y, z)) && !cells.has(key(x, y + 1, z));
+}
+
+function residentStep(world, npc, destination, stopRange) {
+  const start = cellCenter(npc.at);
+  const queue = [{ at: start, first: null }];
+  const seen = new Set([key(...start)]);
+  let best = queue[0];
+  let remaining = separation(start, destination);
+  for (const node of queue) {
+    const range = separation(node.at, destination);
+    if (range <= stopRange) return node.first;
+    if (range < remaining) {
+      best = node;
+      remaining = range;
+    }
+    const [x, y, z] = node.at;
+    for (const [dx, dz] of cardinal) {
+      const next = [x + dx, y, z + dz];
+      const spot = key(...next);
+      if (seen.has(spot) || separation(next, npc.profile.position) > 6) continue;
+      seen.add(spot);
+      if (!walkable(world.cells, next)) continue;
+      if (Math.abs(y - world.player.at[1]) < 1.3 && separation(next, world.player.at) < .85) continue;
+      queue.push({ at: next, first: node.first ?? next });
+    }
+  }
+  return best.first;
+}
+
+function visibleResident(world, npc, eye, range, aim) {
+  if (!npc.available) return Infinity;
+  const offset = npc.at.map((n, i) => n - eye[i] + (i === 1 ? 1.1 : 0));
+  const distance = Math.hypot(...offset);
+  if (distance >= range) return Infinity;
+  if (distance < .01) return distance;
+  const direction = offset.map((n) => n / distance);
+  if (aim && direction.reduce((dot, n, i) => dot + n * aim[i], 0) < .74) return Infinity;
+  return trace(world.cells, eye, direction, distance) ? Infinity : distance;
+}
+
+export function nearestResident(world, eye, range = 3, aim) {
+  let nearest = null;
+  for (const npc of world.npcs) {
+    if (npc.profile.hostile) continue;
+    const distance = visibleResident(world, npc, eye, range, aim);
+    if (distance < range) {
+      nearest = npc;
+      range = distance;
+    }
+  }
+  return nearest;
+}
+
+function alertGuard(world, npc) {
+  const player = world.player.at;
+  const range = npc.alert ? 9 : 6.5;
+  return separation(player, npc.profile.position) < range
+    && Math.abs(npc.at[1] - player[1]) < 1.3
+    && visibleResident(world, npc, [player[0], player[1] + 1.1, player[2]], range) < range
+    && !nearLamp(world, player, 4);
+}
+
+function guardStrike(world, npc, dt) {
+  const player = world.player;
+  npc.cooldown = Math.max(0, npc.cooldown - dt);
+  const distance = separation(npc.at, player.at);
+  const midpoint = [(npc.at[0] + player.at[0]) / 2, npc.at[1], (npc.at[2] + player.at[2]) / 2];
+  const inReach = npc.alert && distance < 1.5 && Math.abs(npc.at[1] - player.at[1]) < .9
+    && walkable(world.cells, midpoint);
+  if (!inReach) {
+    npc.attackIn = 0;
+    return null;
+  }
+  if (npc.attackIn > 0) {
+    npc.attackIn = Math.max(0, npc.attackIn - dt);
+    if (npc.attackIn) return null;
+    npc.cooldown = 1.7;
+    if (player.hurt) return null;
+    player.hurt = 1.4;
+    player.hp -= 1;
+    if (player.hp) return 'hit';
+    respawn(world);
+    return 'knocked-out';
+  }
+  if (npc.cooldown) return null;
+  npc.attackIn = .85;
+  return 'windup';
+}
+
+export function stepResidents(world, dt, eye, aim) {
+  const player = world.player.at;
+  const approaching = nearestResident(world, eye, 10, aim);
+  let event;
+  for (const npc of world.npcs) {
+    npc.moving = false;
+    const current = cellCenter(npc.at);
+    if (!walkable(world.cells, current) || collides(world.cells, npc.at)) {
+      const [x, y, z] = current;
+      const recovery = [current, ...cardinal.map(([dx, dz]) => [x + dx, y, z + dz])]
+        .find((at) => walkable(world.cells, at));
+      npc.available = Boolean(recovery);
+      if (!recovery) {
+        npc.alert = false;
+        npc.attackIn = 0;
+        continue;
+      }
+      npc.at = recovery;
+      npc.waypoint = null;
+    }
+    npc.available = true;
+    if (npc.profile.hostile) {
+      const alert = alertGuard(world, npc);
+      if (alert && !npc.alert && !event) event = { kind: 'warning', npc };
+      npc.alert = alert;
+      const kind = guardStrike(world, npc, dt);
+      if (kind === 'knocked-out') return { kind, npc };
+      if (kind === 'hit' || (kind && !event)) event = { kind, npc };
+    }
+    const engaging = npc.alert || (npc === approaching && Math.abs(npc.at[1] - player[1]) < 1.3);
+    if (engaging !== npc.engaging) {
+      npc.engaging = engaging;
+      npc.retry = 0;
+    }
+    const stopRange = npc.alert ? 1.35 : 2.2;
+    if (engaging && separation(npc.at, player) <= stopRange) {
+      npc.yaw = Math.atan2(player[0] - npc.at[0], player[2] - npc.at[2]);
+      npc.waypoint = null;
+      continue;
+    }
+    npc.retry = Math.max(0, npc.retry - dt);
+    if (npc.waypoint && !walkable(world.cells, npc.waypoint)) npc.waypoint = null;
+    if (!npc.waypoint && !npc.retry) {
+      const [dx, dz] = patrolStops[npc.patrol];
+      const [x, y, z] = npc.profile.position;
+      const origin = cellCenter(npc.at);
+      npc.waypoint = separation(npc.at, origin) > .001 ? origin
+        : residentStep(world, npc, engaging ? player : [x + dx, y, z + dz], engaging ? stopRange : 0);
+      if (!npc.waypoint) {
+        if (!engaging) npc.patrol = (npc.patrol + 1) % patrolStops.length;
+        npc.retry = .45;
+      }
+    }
+    if (!npc.waypoint) continue;
+    const [x, y, z] = npc.at;
+    const dx = npc.waypoint[0] - x;
+    const dz = npc.waypoint[2] - z;
+    const range = Math.hypot(dx, dz);
+    const speed = npc.alert ? 3.3 : engaging ? 2.55 : 1.65;
+    const travel = Math.min(range, dt * speed);
+    if (!travel) {
+      if (!range) npc.waypoint = null;
+      continue;
+    }
+    const next = [x + dx * travel / range, y, z + dz * travel / range];
+    if (collides(world.cells, next) || !walkable(world.cells, next)
+      || (Math.abs(y - player[1]) < 1.3 && separation(next, player) < .75)) {
+      npc.waypoint = null;
+      npc.retry = .25;
+      continue;
+    }
+    npc.at = next;
+    npc.yaw = Math.atan2(dx, dz);
+    npc.moving = true;
+    npc.stride += travel * 9;
+    if (travel === range) {
+      npc.at = npc.waypoint;
+      npc.waypoint = null;
+    }
+  }
+  return event;
 }
 
 export function bridgeCell(world, direction) {

@@ -147,23 +147,80 @@ export async function createView(canvas, context, onFrame) {
     return mesh;
   }
 
-  const guide = new Group();
-  const rig = new Group();
-  guide.add(rig);
-  const mantle = piece(rig, gem, '#265b69', [0, .63, 0], [1, 1.05, .73]);
-  mantle.rotation.z = .1;
-  piece(rig, gem, '#82d1c3', [0, 1.13, .012], [.65, .68, .69]);
-  const visor = piece(rig, box, '#18373e', [0, 1.14, .205], [.40, .16, .11]);
-  visor.rotation.z = -.035;
-  for (const side of [-1, 1]) {
-    const wing = piece(rig, gem, '#5e9b98', [side*.33, .63, .025], [.39, .84, .46]);
-    wing.rotation.z = -side * .46;
-    piece(rig, box, '#e4b665', [side*.111, 1.148, .268], [.10, .055, .022], '#e4b665');
-    piece(rig, box, '#27434c', [side*.12, .13, 0], [.10, .24, .15]);
+  const guides = new Map();
+  let guideWorld;
+  function nameTag(name, color = '#f7e8bb') {
+    const label = document.createElement('canvas');
+    label.width = 256;
+    label.height = 64;
+    const ctx = label.getContext('2d');
+    ctx.fillStyle = '#172b2beb';
+    ctx.fillRect(5, 5, 246, 54);
+    ctx.fillStyle = color;
+    ctx.font = 'bold 28px system-ui';
+    ctx.textAlign = 'center';
+    ctx.fillText(name, 128, 42, 228);
+    const map = new CanvasTexture(label);
+    map.colorSpace = SRGBColorSpace;
+    const tag = new Sprite(new SpriteMaterial({ map }));
+    tag.position.y = 1.93;
+    tag.scale.set(1.54, .385, 1);
+    return tag;
   }
-  piece(rig, box, '#d69c61', [0, .96, 0], [.38, .08, .38]);
-  const scarf = piece(rig, box, '#d69c61', [.23, .88, -.04], [.09, .23, .08]);
-  scarf.rotation.z = .3;
+
+  function createGuide({ name, color, hostile }) {
+    const guide = new Group();
+    const rig = new Group();
+    const tag = nameTag(name, hostile ? '#ffb28b' : undefined);
+    guide.add(rig, tag);
+    tag.position.y = 1.67;
+    const boots = [];
+    const mantle = piece(rig, gem, '#265b69', [0, .63, 0], [1, 1.05, .73]);
+    mantle.rotation.z = .1;
+    piece(rig, gem, color, [0, 1.13, .012], [.65, .68, .69]);
+    const visor = piece(rig, box, '#18373e', [0, 1.14, .205], [.40, .16, .11]);
+    visor.rotation.z = -.035;
+    for (const side of [-1, 1]) {
+      const wing = piece(rig, gem, color, [side*.33, .63, .025], [.39, .84, .46]);
+      wing.rotation.z = -side * .46;
+      piece(rig, box, '#e4b665', [side*.111, 1.148, .268], [.10, .055, .022], '#e4b665');
+      boots.push(piece(rig, box, '#27434c', [side*.12, .13, 0], [.10, .24, .15]));
+    }
+    piece(rig, box, '#d69c61', [0, .96, 0], [.38, .08, .38]);
+    const scarf = piece(rig, box, '#d69c61', [.23, .88, -.04], [.09, .23, .08]);
+    scarf.rotation.z = .3;
+    creatures.add(guide);
+    return { guide, rig, tag, boots };
+  }
+
+  function drawGuides(world, eye, time) {
+    if (guideWorld !== world) {
+      for (const { guide, rig, tag } of guides.values()) {
+        guide.removeFromParent();
+        tag.material.map.dispose();
+        tag.material.dispose();
+        for (const part of rig.children) part.material.dispose();
+      }
+      guides.clear();
+      guideWorld = world;
+    }
+    for (const npc of world.npcs) {
+      const { at, profile, moving, stride } = npc;
+      if (!guides.has(npc)) guides.set(npc, createGuide(profile));
+      const { guide, tag, rig, boots } = guides.get(npc);
+      const range = Math.hypot(at[0] - eye[0], at[1] - eye[1], at[2] - eye[2]);
+      guide.visible = npc.available && range < scene.fog.far;
+      if (!guide.visible) continue;
+      guide.position.set(...at);
+      guide.rotation.y = npc.yaw;
+      tag.visible = range < 13;
+      rig.position.y = moving ? Math.abs(Math.sin(stride)) * .07 : Math.sin(time * 2.7) * .022;
+      rig.rotation.x = npc.attackIn ? .23 + .09 * Math.sin(time * 20) : 0;
+      for (const [index, boot] of boots.entries()) {
+        boot.position.z = moving ? Math.sin(stride) * .12 * (index ? 1 : -1) : 0;
+      }
+    }
+  }
   const wisp = new Group();
   const heart = piece(wisp, gem, '#ddadfc', [0, 0, 0], [.62, .76, .62], '#964bb9');
   const teeth = [-1, 1].map((sign) => {
@@ -171,7 +228,7 @@ export async function createView(canvas, context, onFrame) {
     shard.rotation.z = -sign*.44;
     return shard;
   });
-  creatures.add(guide, wisp);
+  creatures.add(wisp);
   const pilots = new Map();
   let lamps = [];
   const nextPilot = new Vector3();
@@ -196,21 +253,7 @@ export async function createView(canvas, context, onFrame) {
         const helmet = new Mesh(gem, pilotHelmet);
         helmet.position.y = 1.32;
         helmet.scale.set(.60, .55, .58);
-        const label = document.createElement('canvas');
-        label.width = 256;
-        label.height = 64;
-        const ctx = label.getContext('2d');
-        ctx.fillStyle = '#172b2beb';
-        ctx.fillRect(5, 5, 246, 54);
-        ctx.fillStyle = '#f7e8bb';
-        ctx.font = 'bold 28px system-ui';
-        ctx.textAlign = 'center';
-        ctx.fillText(peer.name, 128, 42, 228);
-        const map = new CanvasTexture(label);
-        map.colorSpace = SRGBColorSpace;
-        pilot.tag = new Sprite(new SpriteMaterial({ map }));
-        pilot.tag.position.y = 1.93;
-        pilot.tag.scale.set(1.54, .385, 1);
+        pilot.tag = nameTag(peer.name);
         pilot.add(suit, helmet, pilot.tag);
         pilot.position.set(...peer.at);
         creatures.add(pilot);
@@ -226,6 +269,9 @@ export async function createView(canvas, context, onFrame) {
     terrain.clear();
     fixtures.clear();
     distant.clear();
+    const [mapWidth, mapDepth] = world.map.size;
+    water.position.set(mapWidth / 2, .12, mapDepth / 2);
+    const reefRing = Math.max(mapWidth, mapDepth) / 2 + 11;
     const exposed = new Map();
     for (const [spot, id] of world.cells) {
       const at = spot.split(',').map(Number);
@@ -267,14 +313,14 @@ export async function createView(canvas, context, onFrame) {
     for (let i = 0; i < 9; i += 1) {
       const angle = i * 2.399;
       const rock = new Mesh(gem, distantMat);
-      rock.position.set(world.map.size[0]/2 + Math.cos(angle)*33, 2.3 + i%4, world.map.size[1]/2 + Math.sin(angle)*33);
+      rock.position.set(mapWidth/2 + Math.cos(angle)*reefRing, 2.3 + i%4, mapDepth/2 + Math.sin(angle)*reefRing);
       rock.scale.set(5 + i%4, 8 + i%3, 4);
       rock.rotation.z = .23;
       distant.add(rock);
     }
   }
 
-  function draw({ world, yaw, pitch, eye, target, ghost, progress, particles, weather, time, storm, forecast }) {
+  function draw({ world, yaw, pitch, eye, target, ghost, progress, particles, weather, time, storm }) {
     const width = canvas.clientWidth;
     const height = canvas.clientHeight;
     if (!width || !height) return;
@@ -325,11 +371,7 @@ export async function createView(canvas, context, onFrame) {
       chips.instanceColor.needsUpdate = true;
     }
     socketMaterial.opacity = .46 + .24 * Math.sin(time * 2.5);
-    const [gx, gy, gz] = world.map.npc.position;
-    const patrol = forecast ? 0 : Math.sin(time * .8) * .33;
-    guide.position.set(gx + patrol, gy, gz);
-    guide.rotation.y = Math.atan2(eye[0]-gx, eye[2]-gz);
-    rig.position.y = Math.sin(time * 2.7) * .027;
+    drawGuides(world, eye, time);
     drawPilots(world.peers);
     wisp.visible = storm && !world.lit;
     if (wisp.visible) {
