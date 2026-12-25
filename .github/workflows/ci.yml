@@ -45,10 +45,14 @@ jobs:
         run: |
           mkdir -p public
           printf '%s\n' "$GITHUB_SHA" > public/release.txt
+          if [ -n "$INDEXNOW_KEY" ]; then
+            printf '%s' "$INDEXNOW_KEY" > "public/$INDEXNOW_KEY.txt"
+          fi
           npm run deploy -- --tag "$GITHUB_SHA"
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          INDEXNOW_KEY: ${{ secrets.INDEXNOW_KEY }}
           CF_SEND_TELEMETRY: "false"
       - name: Verify public games and revision
         run: |

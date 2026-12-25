@@ -57,7 +57,7 @@ npx playwright install chromium
 
 ## 发布
 
-GitHub Actions 在测试通过后部署 `main` 到 Cloudflare Workers。Vite 同时构建首页、各游戏页面和两款游戏的联机服务。游戏大厅位于 `/`，新增游戏时在根目录建立独立目录，在 `vite.config.mjs` 注册页面，并在首页添加入口。
+GitHub Actions 在测试通过后部署 `main` 到 Cloudflare Workers。Vite 同时构建首页、各游戏页面和两款游戏的联机服务。游戏大厅位于 `/`。新增游戏时，在根目录建立独立目录，在 `vite.config.mjs` 注册页面，在首页添加入口和目录结构化数据，并把游戏的规范网址加入 `public/sitemap.xml`。
 
 本地的 `npm run dev` 会模拟联机房间。单人存档按浏览器站点保存，公共群岛的地形和信风台状态由 Durable Object 保存。
 

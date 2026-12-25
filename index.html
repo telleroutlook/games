@@ -1,11 +1,45 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" prefix="og: https://ogp.me/ns#">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#122a2c">
-  <meta name="description" content="3we 开源游戏平台。在浏览器畅玩逆风群岛和城市红线。">
-  <title>3we 游戏</title>
+  <title>3we 游戏大厅 · 开源浏览器游戏</title>
+  <meta name="description" content="在 3we 游戏大厅直接游玩开源浏览器游戏。进入《逆风群岛》探索海岛、采集和搭桥，或在《城市红线》自由驾驶、参加联机淘汰赛。">
+  <link rel="canonical" href="https://3we.org/">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="zh_CN">
+  <meta property="og:site_name" content="3we 游戏">
+  <meta property="og:title" content="3we 游戏大厅 · 开源浏览器游戏">
+  <meta property="og:description" content="在 3we 游戏大厅直接游玩开源浏览器游戏。进入《逆风群岛》探索海岛、采集和搭桥，或在《城市红线》自由驾驶、参加联机淘汰赛。">
+  <meta property="og:url" content="https://3we.org/">
+  <meta property="og:image" content="https://3we.org/covers/windward.webp">
+  <meta property="og:image:alt" content="《逆风群岛》游戏封面">
+  <meta property="og:image" content="https://3we.org/covers/redline.webp">
+  <meta property="og:image:alt" content="《城市红线》游戏封面">
+  <meta name="twitter:card" content="summary_large_image">
+  <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@graph": [
+        {
+          "@type": "WebSite",
+          "@id": "https://3we.org/#website",
+          "name": "3we 游戏",
+          "url": "https://3we.org/",
+          "inLanguage": "zh-CN"
+        },
+        {
+          "@type": "ItemList",
+          "name": "3we 游戏目录",
+          "itemListElement": [
+            { "@type": "ListItem", "position": 1, "name": "逆风群岛", "url": "https://3we.org/windward/" },
+            { "@type": "ListItem", "position": 2, "name": "城市红线", "url": "https://3we.org/redline/" }
+          ]
+        }
+      ]
+    }
+  </script>
   <style>
     :root {
       color-scheme: dark;
@@ -79,10 +113,10 @@
       align-self: stretch; min-height: 9rem; border-radius: 5px; overflow: hidden;
     }
     .card-art.windward {
-      background: #183c36 url('./windward/cover.webp') 58% 22% / cover no-repeat;
+      background: #183c36 url('/covers/windward.webp') 58% 22% / cover no-repeat;
     }
     .card-art.redline {
-      background: #382b38 url('./redline/cover.webp') 54% 58% / cover no-repeat;
+      background: #382b38 url('/covers/redline.webp') 54% 58% / cover no-repeat;
     }
     .card-body { display: flex; flex-direction: column; gap: .5rem; min-width: 0; }
     .card-body h3 {
@@ -128,7 +162,7 @@
   <main>
     <section class="hero">
       <h1>3we 游戏大厅</h1>
-      <p>在浏览器游玩和分享开源游戏。</p>
+      <p>在浏览器直接游玩开源游戏。探索逆风群岛，或开进城市红线，两款游戏均支持单人游玩和在线联机。</p>
     </section>
 
     <section class="shelf" aria-labelledby="shelf-title">
