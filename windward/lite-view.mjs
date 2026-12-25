@@ -53,7 +53,7 @@ export function createLiteView(canvas) {
     dirty = true;
   }
 
-  function draw({ world, yaw, pitch, eye, target, ghost, weather, time, storm }) {
+  function draw({ world, yaw, pitch, eye, target, ghost, progress, particles, weather, time, storm }) {
     const width = canvas.clientWidth;
     const height = canvas.clientHeight;
     if (!width || !height) return;
@@ -62,8 +62,9 @@ export function createLiteView(canvas) {
     const w = Math.max(1, Math.round(width*resolution));
     const h = Math.max(1, Math.round(height*resolution));
     const resized = canvas.width !== w || canvas.height !== h;
-    const pose = [yaw,pitch,...eye,weather].map((n) => n.toFixed(3)).join();
-    if (!dirty && !resized && (now-lastDraw < 40 || (pose === previousPose && now-lastDraw < 125))) return;
+    const pose = [yaw,pitch,...eye,weather,progress].map((n) => n.toFixed(3)).join()
+      + `:${ghost ?? ''}:${particles.length}`;
+    if (!dirty && !resized && (now-lastDraw < 25 || (!particles.length && pose === previousPose && now-lastDraw < 125))) return;
     previousPose = pose;
     lastDraw = now;
     dirty = false;
@@ -112,6 +113,13 @@ export function createLiteView(canvas) {
     for (const peer of world.peers.values()) {
       actor([peer.at[0],peer.at[1]+.74,peer.at[2]], '#d29269', peer.name, .64);
     }
+    for (const part of particles) {
+      const point = camera(part.at);
+      if (point[2] < .25) continue;
+      const [x,y] = project(point);
+      const size = part.size * Math.min(1, part.life * 8) * focal / point[2];
+      queue.push({ depth: point[2], chip: [x,y,size], color: part.color });
+    }
     queue.sort((a,b) => b.depth-a.depth);
     function path(points) {
       ctx.beginPath();
@@ -120,6 +128,12 @@ export function createLiteView(canvas) {
       ctx.closePath();
     }
     for (const item of queue) {
+      if (item.chip) {
+        const [x,y,size] = item.chip;
+        ctx.fillStyle = item.color;
+        ctx.fillRect(x - size/2, y - size/2, size, size);
+        continue;
+      }
       if (!item.actor) {
         path(item.corners);
         ctx.fillStyle = ctx.strokeStyle = item.color;
@@ -158,7 +172,8 @@ export function createLiteView(canvas) {
       const [x,y,z] = socket;
       if (world.cells.get(key(...socket)) !== 'lamp' && Math.hypot(x-eye[0],z-eye[2]) < 8) outline(socket,'#ffdb8588');
     }
-    if (ghost || target) outline(ghost ?? target.at, '#ffe4a3');
+    if (target) outline(target.at, progress ? '#ffb570' : '#fbf6cd');
+    if (ghost) outline(ghost, '#a5f7d5b3');
   }
   return { populate, draw };
 }

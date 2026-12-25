@@ -75,11 +75,18 @@ test('a reconnect receives the shared terrain edits', async ({ page }) => {
 
     await exchange('采木者', (message, socket, done) => {
       if (message.type === 'welcome') socket.send(JSON.stringify({ kind: 'dig', at: [13, 5, 28] }));
-      if (message.type === 'terrain') done();
+      if (message.type === 'terrain' && message.id === null) {
+        socket.send(JSON.stringify({ kind: 'pose', at: [16.5, 5, 28.5], yaw: 0 }));
+        socket.send(JSON.stringify({
+          kind: 'place', at: [16, 5, 28], id: 'timber', pose: { at: [16.5, 5, 29.5], yaw: 0 },
+        }));
+      }
+      if (message.type === 'terrain' && message.id === 'timber') done();
     });
     return exchange('后来者', (message, _socket, done) => {
       if (message.type === 'welcome') done(message.edits);
     });
   });
   expect(edits['13,5,28']).toBeNull();
+  expect(edits['16,5,28']).toBe('timber');
 });

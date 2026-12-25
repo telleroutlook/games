@@ -77,23 +77,28 @@ export class WindwardWorlds {
     this.publish(session.mapId, { type: 'leave', id: session.id }, socket);
   }
 
+  acceptPose(world, session, pose, now) {
+    const { at, yaw } = pose;
+    if (!triplet(at) || at[0] < -2 || at[2] < -2 || at[0] > world.map.size[0] + 2
+      || at[2] > world.map.size[1] + 2 || at[1] < 0 || at[1] > 25
+      || !Number.isFinite(yaw) || Math.abs(yaw) > 3.15
+      || range(at, session.player.at) > 2 + 18 * Math.max(.82, (now - session.movedAt) / 1000)) return false;
+    session.player.at = at;
+    session.player.yaw = yaw;
+    session.movedAt = now;
+    return true;
+  }
+
   act(socket, session, action, now) {
     const { mapId, player } = session;
     const world = this.world(mapId);
     if (action?.kind === 'pose' || action?.kind === 'respawn') {
-      const at = action.kind === 'respawn' ? [...world.map.spawn] : action.at;
-      if (!triplet(at) || at[0] < -2 || at[2] < -2 || at[0] > world.map.size[0] + 2
-        || at[2] > world.map.size[1] + 2 || at[1] < 0 || at[1] > 25) return;
       if (action.kind === 'respawn') {
         if (now - (session.respawnAt ?? 0) < 1200) return;
         session.respawnAt = now;
-      } else {
-        if (!Number.isFinite(action.yaw) || Math.abs(action.yaw) > 3.15
-          || range(at, player.at) > 2 + 18 * Math.max(0.82, (now - session.movedAt) / 1000)) return;
-        player.yaw = action.yaw;
-      }
-      player.at = at;
-      session.movedAt = now;
+        player.at = [...world.map.spawn];
+        session.movedAt = now;
+      } else if (!this.acceptPose(world, session, action, now)) return;
       socket.serializeAttachment(session);
       this.publish(mapId, { type: 'peer', peer: player }, socket);
       return;
@@ -126,8 +131,9 @@ export class WindwardWorlds {
     }
     if (!['dig', 'place'].includes(action?.kind)) return;
     const { at } = action;
-    if (!triplet(at) || !at.every(Number.isInteger)
-      || range([player.at[0], player.at[1]+1.45, player.at[2]], center(at)) > 6.9) return;
+    if (!triplet(at) || !at.every(Number.isInteger)) return;
+    if (action.pose && !this.acceptPose(world, session, action.pose, now)) return;
+    if (range([player.at[0], player.at[1]+1.45, player.at[2]], center(at)) > 6.9) return;
     if (action.kind === 'dig' && campFloor(world.map, at)) {
       return this.notice(socket, '公共营地的地基受保护。');
     }
@@ -148,6 +154,6 @@ export class WindwardWorlds {
     world.lit = working.lit;
     socket.serializeAttachment(session);
     send(socket, { type: 'inventory', inventory: session.inventory });
-    this.publish(mapId, { type: 'terrain', spot, id, lit: world.lit });
+    this.publish(mapId, { type: 'terrain', spot, id, lit: world.lit, by: player.id });
   }
 }

@@ -70,7 +70,6 @@ body[data-input=touch] .keys { display: none; }
   body[data-input=touch] #message { width: min(31rem, 61vw); }
   body[data-input=touch] #prompt { top: calc(50% + 1.65rem); }
   body[data-input=touch] #aim { top: calc(50% + .65rem); }
-  body[data-input=touch] #mining { top: calc(50% + 1.45rem); }
 }
 
 @media (orientation: landscape) and (max-height: 36rem) and (min-width: 38rem) {

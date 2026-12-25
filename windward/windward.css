@@ -49,7 +49,19 @@ h1 { margin: 0; font-family: "Songti SC", "Noto Serif SC", STSong, serif; color:
 #crosshair::after { inset: 0 6px; }
 #aim, #mining, #prompt { position: absolute; left: 50%; transform: translateX(-50%); margin: 0; white-space: nowrap; }
 #aim { top: calc(50% + 1.05rem); font-size: .83rem; }
-#mining { top: calc(50% + 2.7rem); width: 96px; height: 6px; accent-color: var(--amber); }
+#mining {
+  appearance: none;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 50%;
+  background: conic-gradient(var(--amber) var(--mined, 0deg), #102425aa 0);
+  mask-image: radial-gradient(circle, transparent 55%, #000 59%);
+}
+#mining::-webkit-progress-bar, #mining::-webkit-progress-value { background: transparent; }
+#mining::-moz-progress-bar { background: transparent; }
 #prompt { top: 62%; }
 #message { position: absolute; bottom: 8.4rem; left: 50%; width: min(34rem, calc(100% - 2rem)); transform: translateX(-50%); background: #162b2af2; border: 1px solid #9bb9a9; border-radius: 5px; padding: .85rem 1rem; text-wrap: pretty; }
 #message:empty, #item:empty { display: none; }

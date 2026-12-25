@@ -1,10 +1,11 @@
 import { MAPS } from './maps.mjs';
 import {
-  belt, blocks, bridgeCell, campFloor, canCraft, canIgnite, craft, createWorld, dig, key, litCount, place,
+  belt, blocks, bridgeCell, campFloor, canCraft, canDig, canIgnite, canPlace, craft, createWorld, dig, key, litCount, place,
   recipes, serialize, stepPlayer, stepWisp, trace,
 } from './engine.mjs';
 import { createLiteView } from './lite-view.mjs';
 import { createGamepad } from './gamepad.mjs';
+import { createBlockFeedback } from './block-feedback.mjs';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('field');
@@ -12,11 +13,15 @@ const liteCanvas = $('field-lite');
 const primaryTouch = matchMedia('(pointer: coarse)');
 const touches = new Map();
 const digSources = new Set();
+const placeSources = new Set();
+const feedback = createBlockFeedback();
 let input = primaryTouch.matches ? 'touch' : 'keyboard';
 let touchSneak = false;
 let padSneak = false;
 let touchSprintId = null;
 let lastForwardTap = -Infinity;
+let lastKeyboardForward = -Infinity;
+let keyboardSprint = false;
 let webgl, lite, graphicsRequest, graphicsLost = false;
 function text(id, value) {
   const element = $(id);
@@ -27,12 +32,19 @@ const movement = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ShiftLeft', 'ShiftRi
   'ControlLeft', 'ControlRight', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'];
 const modals = ['pause', 'crafting', 'chat', 'online'].map($);
 let view, world, target, ghost, socket, ownId, positionTimer, sessionTimer, lastPose;
+let bridgePreview = false;
+let eyeHeight = 1.59;
 let yaw = 0;
 let pitch = 0;
 let aim = [0, 0, -1];
 let slot = 2;
 let progress = 0;
 let mined = '';
+let nextHit = 0;
+let nextPlace = 0;
+let nextTerrainAction = 0;
+let jumpUntil = 0;
+const pendingEdits = new Map();
 let elapsed = 0;
 let liteFrameId;
 let previousLiteTime;
@@ -46,14 +58,14 @@ let drag = null;
 let pendingPause = false;
 
 const hints = {
-  keyboard: 'WASD 移动 · E 制作 · F 交互 · Esc 暂停',
+  keyboard: 'WASD 移动 · 左键挖掘 · 右键放置 · 滚轮换物品',
   touch: '拖动画面转向 · 按住采集',
   gamepad: '双摇杆移动与转向 · RT 采集 · LT 放置 · Y 制作',
 };
 const help = {
-  keyboard: 'WASD 移动，空格跳。鼠标或方向键转向。左键或 Q 采集，右键或 R 放置。Shift 蹲行，Ctrl 疾跑，E 制作，F 交互，T 聊天。',
-  touch: '左侧方向键移动，拖动画面转向。连点两次前进并按住可疾跑。长按「采集」，轻点「放置」。「蹲行」可随时切换。',
-  gamepad: '左摇杆移动，右摇杆转向。A 跳，RT 采集，LT 放置。LB 与 RB 切换物品。X 交互，Y 制作，按下右摇杆蹲行，按下左摇杆疾跑。',
+  keyboard: 'WASD 移动，空格跳。鼠标或方向键转向。按住左键或 Q 挖掘，按住右键或 R 连续放置。滚轮或 1–7 换物品，中键选择准星对准的已有物品。Shift 蹲行防坠，Ctrl 或连按两次 W 疾跑，E 制作，F 交互，T 聊天。',
+  touch: '左侧方向键移动，拖动画面转向。连点两次前进并按住可疾跑。按住「采集」或「放置」连续操作，点快捷栏换物品。「蹲行」可切换并防止走出边缘。',
+  gamepad: '左摇杆移动，右摇杆转向。A 跳，按住 RT 挖掘、LT 放置。LB 与 RB 切换物品。X 交互，Y 制作，按下右摇杆蹲行，按住左摇杆疾跑。',
 };
 
 function setInput(value) {
@@ -111,9 +123,15 @@ function setupWorld(map, saved) {
   wispHits = 0;
   wispAway = 0;
   target = null;
+  ghost = null;
+  eyeHeight = 1.59;
   lastPose = null;
+  pendingEdits.clear();
+  feedback.particles.length = 0;
+  nextTerrainAction = 0;
   progress = 0;
-  slot = 2;
+  const stocked = belt.findIndex((id) => world.inventory[id] > 0);
+  slot = world.inventory.timber || stocked < 0 ? 2 : stocked;
   $('map-name').textContent = map.name;
   view.populate(world);
   syncHud();
@@ -146,10 +164,15 @@ function releaseInput() {
   padSneak = false;
   touchSprintId = null;
   lastForwardTap = -Infinity;
+  lastKeyboardForward = -Infinity;
+  keyboardSprint = false;
+  jumpUntil = 0;
   document.querySelector('[data-act=sneak]').setAttribute('aria-pressed', 'false');
   digSources.clear();
+  placeSources.clear();
+  nextPlace = 0;
   progress = 0;
-  clearTimeout(drag?.timer);
+  mined = '';
   drag = null;
 }
 
@@ -184,6 +207,7 @@ function play() {
   $('pause-chat').hidden = !socket;
   $('message').textContent = '';
   lock();
+  feedback.unlock();
   const tip = input === 'touch' ? '拖动画面转向。长按「采集」可收集材料，靠近织风者可对话。'
     : socket && input === 'keyboard' ? '点击画面锁定鼠标，也可以拖动转向。找织风者问路，或先采木。'
     : '找织风者问路，或先采集附近的云杉木。';
@@ -271,16 +295,101 @@ function changed(rebuild = true) {
   save();
 }
 
-function placeBlock() {
-  const at = ghost ?? target?.face;
-  if (!at) return;
+function aimAt(eye) {
+  aim = [-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)];
+  target = trace(world.cells, eye, aim);
   const id = belt[slot];
-  if (!world.inventory[id]) {
-    say(`没有可放置的${blocks[id].name}。`);
+  const face = target?.face;
+  const bridge = sneaking() && bridgeCell(world, aim);
+  bridgePreview = Boolean(bridge && canPlace(world, bridge, id));
+  ghost = bridgePreview ? bridge : face && canPlace(world, face, id) ? face : null;
+}
+
+function playerEye() {
+  const [x, y, z] = world.player.at;
+  return [x, y + eyeHeight, z];
+}
+
+function chooseCollected(id, wasEmpty) {
+  if (wasEmpty && world.inventory[id] > 0) slot = belt.indexOf(id);
+}
+
+function editOnline(kind, at, id) {
+  const spot = key(...at);
+  if (elapsed < nextTerrainAction || (pendingEdits.get(spot) ?? 0) > elapsed
+    || socket.readyState !== WebSocket.OPEN) return false;
+  nextTerrainAction = elapsed + .28;
+  pendingEdits.set(spot, elapsed + 1);
+  transmit({ kind, at, id, pose: { at: world.player.at, yaw } });
+  return true;
+}
+
+function placeBlock(report = false) {
+  if (elapsed < nextPlace) return;
+  nextPlace = elapsed + .17;
+  const id = belt[slot];
+  if (!ghost) {
+    if (report) say(!world.inventory[id] ? `快捷栏没有${blocks[id].name}。`
+      : target?.face ? '这个位置放不下方块。' : '对准附近方块的一个面再放置。', 2);
     return;
   }
-  if (socket) transmit({ kind: 'place', at, id });
-  else if (place(world, at, id)) changed();
+  if (socket) editOnline('place', ghost, id);
+  else if (place(world, ghost, id)) {
+    feedback.burst('place', id, ghost);
+    changed();
+  }
+  aimAt(playerEye());
+}
+
+function startPlace(source) {
+  if (!playing || modals.some((dialog) => dialog.open) || placeSources.has(source)) return;
+  feedback.unlock();
+  if (!placeSources.size) nextPlace = 0;
+  placeSources.add(source);
+  aimAt(playerEye());
+  placeBlock(true);
+}
+
+function pickBlock() {
+  aimAt(playerEye());
+  const id = target?.id;
+  if (id && world.inventory[id]) select(belt.indexOf(id));
+  else if (id && belt.includes(id)) say(`快捷栏没有${blocks[id].name}。`, 2);
+}
+
+function updateMining(dt, eye) {
+  const spot = target && key(...target.at);
+  if (!digSources.size || !target || !canDig(world, target.at, target.id)
+    || (pendingEdits.get(spot) ?? 0) > elapsed) {
+    mined = '';
+    progress = 0;
+    return;
+  }
+  const { id, at, near } = target;
+  const current = `${spot}:${id}`;
+  if (mined !== current) {
+    mined = current;
+    progress = 0;
+    nextHit = elapsed;
+  }
+  progress = Math.min(1, progress + dt / blocks[id].time);
+  if (progress >= 1) {
+    const wasEmpty = belt.every((item) => !world.inventory[item]);
+    if (socket) {
+      if (!editOnline('dig', at, id)) return;
+    } else if (dig(world, at)) {
+      feedback.burst('break', id, at);
+      chooseCollected(id, wasEmpty);
+      changed();
+      aimAt(eye);
+    }
+    mined = '';
+    progress = 0;
+  } else if (elapsed >= nextHit) {
+    nextHit = elapsed + .115;
+    const hit = eye.map((n, axis) => n + Math.max(0, near - .04) * aim[axis]);
+    feedback.burst('hit', id, at, hit);
+  }
 }
 
 function windCycle() {
@@ -337,8 +446,9 @@ function frame(delta) {
     const normalize = Math.max(1, Math.hypot(forward, side));
     const dx = (side * Math.cos(yaw) - forward * Math.sin(yaw)) / normalize;
     const dz = (-side * Math.sin(yaw) - forward * Math.cos(yaw)) / normalize;
-    const motion = { dx, dz, jump: pressed('Space') || pad.jump, sneak: sneaking(),
-      sprint: pressed('ControlLeft') || pressed('ControlRight') || touchSprintId !== null || pad.sprint };
+    const motion = { dx, dz, jump: pressed('Space') || pad.jump || (jumpUntil > elapsed && p.grounded), sneak: sneaking(),
+      sprint: pressed('ControlLeft') || pressed('ControlRight') || keyboardSprint || touchSprintId !== null || pad.sprint };
+    if (motion.jump && p.grounded) jumpUntil = 0;
     const substeps = Math.max(1, Math.ceil(dt / .015));
     for (let k = 0; k < substeps; k += 1) {
       if (stepPlayer(world, dt / substeps, motion) === 'fell') {
@@ -351,28 +461,23 @@ function frame(delta) {
     }
     moveWisp(dt, storm);
   }
-  let eye = [p.at[0], p.at[1] + (sneaking() ? 1.34 : 1.59), p.at[2]];
+  if (active) eyeHeight += ((sneaking() ? 1.34 : 1.59) - eyeHeight) * (1 - Math.exp(-22 * dt));
+  let eye = playerEye();
   let look = pitch;
   if (!playing) {
     eye = [world.map.spawn[0] + 3.5 * Math.sin(yaw), world.map.spawn[1] + 5.6,
       world.map.spawn[2] + 3.5 * Math.cos(yaw)];
     look = -.32;
   }
-  aim = [-Math.sin(yaw) * Math.cos(look), Math.sin(look), -Math.cos(yaw) * Math.cos(look)];
-  target = active ? trace(world.cells, eye, aim) : null;
-  ghost = active && sneaking() && world.inventory[belt[slot]]
-    ? bridgeCell(world, aim) : null;
-  if (active && digSources.size && target && blocks[target.id]?.time) {
-    const id = key(...target.at);
-    progress = id === mined ? progress + dt / blocks[target.id].time : 0;
-    mined = id;
-    if (progress >= 1) {
-      if (socket) transmit({ kind: 'dig', at: target.at });
-      else if (dig(world, target.at)) changed();
-      progress = 0;
-      mined = '';
-    }
+  if (active) {
+    aimAt(eye);
+    updateMining(dt, eye);
+    if (placeSources.size) placeBlock();
+    feedback.step(dt);
   } else {
+    target = null;
+    ghost = null;
+    bridgePreview = false;
     progress = 0;
     mined = '';
   }
@@ -384,16 +489,20 @@ function frame(delta) {
     }
     const interactKey = { touch: '交互', keyboard: 'F', gamepad: 'X' }[input];
     const placeKey = { touch: '放置', keyboard: '右键', gamepad: 'LT' }[input];
-    text('prompt', ghost ? `${placeKey} · 延伸栈道` : focus === 'guide'
+    text('prompt', bridgePreview ? `${placeKey} · 延伸栈道` : focus === 'guide'
       ? `${interactKey} · 与${world.map.npc.name}对话` : focus === 'core' ? `${interactKey} · 查看信风台` : '');
     text('aim', target
       ? campFloor(world.map, target.at) ? '营地地基' : blocks[target.id].name
       : '');
-    $('mining').hidden = !progress;
-    $('mining').value = Math.min(1, progress);
+    const meter = $('mining');
+    if (meter.value !== progress) {
+      meter.hidden = !progress;
+      meter.value = progress;
+      meter.style.setProperty('--mined', `${progress * 360}deg`);
+    }
     if (elapsed > messageUntil && $('message').textContent) $('message').textContent = '';
   }
-  view.draw({ world, yaw, pitch: look, eye, target, ghost,
+  view.draw({ world, yaw, pitch: look, eye, target, ghost, progress, particles: feedback.particles,
     weather: breeze, storm: storm && wispAway <= elapsed, time: elapsed, forecast: !playing, paused: playing && !active });
 }
 
@@ -445,18 +554,27 @@ function connect(name) {
         break;
       case 'terrain':
         if (message.spot) {
+          const oldId = world.cells.get(message.spot);
+          pendingEdits.delete(message.spot);
           if (message.id) world.cells.set(message.spot, message.id);
           else world.cells.delete(message.spot);
+          if (message.by === ownId && (message.id || oldId)) {
+            feedback.burst(message.id ? 'place' : 'break', message.id ?? oldId, message.spot.split(',').map(Number));
+          }
         }
         world.lit = message.lit;
         view.populate(world);
         syncHud();
         break;
-      case 'inventory':
+      case 'inventory': {
+        const first = belt.find((id) => message.inventory[id] > 0);
+        const wasEmpty = belt.every((id) => !world.inventory[id]);
         world.inventory = message.inventory;
+        if (first) chooseCollected(first, wasEmpty);
         syncHud();
         if ($('crafting').open) showRecipes();
         break;
+      }
       case 'peer':
         if (message.peer.id !== ownId) world.peers.set(message.peer.id, message.peer);
         break;
@@ -496,13 +614,23 @@ function turn(dx, dy) {
 
 function startDig(source) {
   if (!playing || modals.some((dialog) => dialog.open)) return;
-  const [x,y,z] = world.player.at;
-  if (attackWisp([x, y + (sneaking() ? 1.34 : 1.59), z], windCycle() > .53)) return;
+  feedback.unlock();
+  const eye = playerEye();
+  aimAt(eye);
+  if (attackWisp(eye, windCycle() > .53)) return;
   if (target && campFloor(world.map, target.at)) {
-    say('营地地基用来保护重生点。可以采集附近的木材、风苇和潮珀。');
-    return;
+    say('营地地基受保护。可以挖掘附近的木材、风苇和潮珀。', 2);
   }
+  const first = !digSources.size;
   digSources.add(source);
+  if (first) updateMining(0, eye);
+}
+
+function stopDig(source) {
+  if (digSources.delete(source) && !digSources.size) {
+    mined = '';
+    progress = 0;
+  }
 }
 
 for (const map of MAPS) $('map-choice').append(new Option(map.name, map.id));
@@ -519,7 +647,10 @@ for (const [i,id] of belt.entries()) {
   button.title = blocks[id].name;
   button.setAttribute('aria-label', blocks[id].name);
   button.append(number, swatch, count);
-  button.onclick = () => select(i);
+  button.onclick = () => {
+    select(i);
+    if (input === 'keyboard') canvas.focus({ preventScroll: true });
+  };
   $('belt').append(button);
 }
 
@@ -575,13 +706,23 @@ document.addEventListener('keydown', (event) => {
   if (movement.includes(code)) {
     setInput('keyboard');
     event.preventDefault();
+    if (!controls.has(code) && !event.repeat) {
+      if (code === 'KeyW') {
+        const now = performance.now();
+        keyboardSprint = now - lastKeyboardForward < 280;
+        lastKeyboardForward = now;
+      }
+      if (code === 'Space') jumpUntil = elapsed + .11;
+    }
     controls.add(code);
   }
-  if (event.repeat || event.ctrlKey) return;
-  if (/^(Digit[1-7]|Key[EFQRT]|Escape)$/.test(code)) setInput('keyboard');
+  if (!/^(Digit[1-7]|Key[EFQRT]|Escape)$/.test(code)) return;
+  event.preventDefault();
+  if (event.repeat) return;
+  setInput('keyboard');
   if (/^Digit[1-7]$/.test(code)) select(Number(code.at(-1)) - 1);
   if (code === 'KeyQ') startDig('keyboard');
-  if (code === 'KeyR') placeBlock();
+  if (code === 'KeyR') startPlace('keyboard');
   if (code === 'KeyF') interact();
   if (code === 'KeyE') openCrafting();
   if (code === 'KeyT') {
@@ -596,7 +737,9 @@ document.addEventListener('keydown', (event) => {
 });
 document.addEventListener('keyup', (event) => {
   controls.delete(event.code);
-  if (event.code === 'KeyQ') digSources.delete('keyboard');
+  if (event.code === 'KeyW') keyboardSprint = false;
+  if (event.code === 'KeyQ') stopDig('keyboard');
+  if (event.code === 'KeyR') placeSources.delete('keyboard');
 });
 document.addEventListener('visibilitychange', () => { if (document.hidden) releaseInput(); });
 document.addEventListener('mousemove', (event) => {
@@ -606,20 +749,28 @@ canvas.addEventListener('pointerdown', (event) => {
   if (!playing || modals.some((dialog) => dialog.open)) return;
   const direct = event.pointerType === 'touch' || event.pointerType === 'pen';
   setInput(direct ? 'touch' : 'keyboard');
-  if (event.button === 2 && !direct) return placeBlock();
   if (event.button !== 0) return;
-  if (document.pointerLockElement === canvas && !direct) return startDig(event.pointerId);
-  if (!drag) {
+  if (document.pointerLockElement !== canvas && !drag) {
     drag = { id: event.pointerId, x: event.clientX, y: event.clientY,
       originX: event.clientX, originY: event.clientY, moved: false };
     canvas.setPointerCapture(event.pointerId);
-    if (!direct) {
-      lock();
-      drag.timer = setTimeout(() => {
-        if (drag?.id === event.pointerId && !drag.moved) startDig(event.pointerId);
-      }, 160);
-    }
   }
+});
+// Mouse events fire for each button even while another button is held.
+canvas.addEventListener('mousedown', (event) => {
+  if (!playing || modals.some((dialog) => dialog.open) || input === 'touch') return;
+  setInput('keyboard');
+  event.preventDefault();
+  if (event.button === 0) {
+    lock();
+    startDig('mouse');
+  }
+  if (event.button === 1) pickBlock();
+  if (event.button === 2) startPlace('mouse');
+});
+window.addEventListener('mouseup', (event) => {
+  if (event.button === 0) stopDig('mouse');
+  if (event.button === 2) placeSources.delete('mouse');
 });
 canvas.addEventListener('pointermove', (event) => {
   if (drag?.id !== event.pointerId || document.pointerLockElement === canvas) return;
@@ -627,8 +778,7 @@ canvas.addEventListener('pointermove', (event) => {
   const dy = event.clientY - drag.y;
   if (!drag.moved && Math.hypot(event.clientX - drag.originX, event.clientY - drag.originY) > 4) {
     drag.moved = true;
-    clearTimeout(drag.timer);
-    digSources.delete(event.pointerId);
+    if (event.pointerType === 'mouse') stopDig('mouse');
   }
   const gain = event.pointerType === 'touch' || event.pointerType === 'pen' ? 1.85 : 1;
   turn(dx*gain, dy*gain);
@@ -637,10 +787,11 @@ canvas.addEventListener('pointermove', (event) => {
 canvas.addEventListener('contextmenu', (event) => event.preventDefault());
 function finishPointer(event) {
   touches.delete(event.pointerId);
-  digSources.delete(event.pointerId);
+  stopDig(event.pointerId);
+  placeSources.delete(event.pointerId);
   if (touchSprintId === event.pointerId) touchSprintId = null;
   if (drag?.id === event.pointerId) {
-    clearTimeout(drag.timer);
+    if (event.type === 'pointercancel' && event.pointerType === 'mouse') stopDig('mouse');
     drag = null;
   }
 }
@@ -666,13 +817,14 @@ for (const button of document.querySelectorAll('[data-move], [data-act]')) {
   button.addEventListener('pointerdown', (event) => {
     button.setPointerCapture(event.pointerId);
     if (code) touches.set(event.pointerId, code);
+    if (code === 'Space') jumpUntil = elapsed + .11;
     if (code === 'KeyW') {
       const now = performance.now();
       if (now - lastForwardTap < 280) touchSprintId = event.pointerId;
       lastForwardTap = now;
     }
     if (button.dataset.act === 'dig') startDig(event.pointerId);
-    if (button.dataset.act === 'place') placeBlock();
+    if (button.dataset.act === 'place') startPlace(event.pointerId);
     if (button.dataset.act === 'talk') interact();
     if (button.dataset.act === 'craft') openCrafting();
     if (button.dataset.act === 'sneak') {
@@ -709,13 +861,16 @@ function gamepadPress(button) {
   if (button === 3) openCrafting();
   if (button === 4) select(slot - 1);
   if (button === 5) select(slot + 1);
-  if (button === 6) placeBlock();
+  if (button === 0) jumpUntil = elapsed + .11;
   if (button === 11) padSneak = !padSneak;
 }
 
 const pollGamepad = createGamepad(() => setInput('gamepad'), gamepadPress, (active) => {
   if (active) startDig('gamepad');
-  else digSources.delete('gamepad');
+  else stopDig('gamepad');
+}, (active) => {
+  if (active) startPlace('gamepad');
+  else placeSources.delete('gamepad');
 });
 
 function drawCanvasFrame(now) {

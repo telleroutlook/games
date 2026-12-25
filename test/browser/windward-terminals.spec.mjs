@@ -69,10 +69,11 @@ test('Canvas fallback renders a playable first-person world without WebGL or poi
   await expect(page.locator('#aim')).toHaveText('风苇');
   await page.keyboard.down('q');
   const reed = page.locator('#belt button').nth(3).locator('.slot-count');
+  await expect(page.locator('#mining')).toBeVisible();
   await expect(reed).toHaveText('1');
   await page.keyboard.up('q');
-  await page.keyboard.press('Digit4');
-  await page.keyboard.press('r');
+  await expect(page.getByRole('button', { name: '风苇' })).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Control+r');
   await expect(reed).toBeEmpty();
   await page.keyboard.press('e');
   await expect(page.locator('#crafting')).toBeVisible();
@@ -83,9 +84,42 @@ test('Canvas fallback renders a playable first-person world without WebGL or poi
   expect(graphicsRequests).toEqual([]);
 });
 
+test('locked mouse supports overlapping buttons, held placement and middle-click picking', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('windward-v1:fern-sill', JSON.stringify({
+      version: 1, inventory: { turf: 10, timber: 1 },
+    }));
+  });
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.goto('/windward/');
+  await page.locator('#start').click();
+  await expect.poll(() => page.evaluate(() => document.pointerLockElement?.id)).toBe('field');
+  await page.evaluate(() => document.dispatchEvent(new MouseEvent('mousemove', { movementY: 235 })));
+  await expect(page.locator('#aim')).toHaveText('风苔');
+  await page.keyboard.press('Digit1');
+  const turf = page.getByRole('button', { name: '风苔' });
+  await page.mouse.down({ button: 'left' });
+  await page.mouse.down({ button: 'right' });
+  await page.mouse.up({ button: 'left' });
+  await expect(turf.locator('.slot-count')).toHaveText('8');
+  await page.mouse.up({ button: 'right' });
+  await expect(page.locator('#aim')).toHaveText('风苔');
+  await page.keyboard.press('Digit3');
+  await page.mouse.down({ button: 'middle' });
+  await page.mouse.up({ button: 'middle' });
+  await expect(turf).toHaveAttribute('aria-pressed', 'true');
+  await page.mouse.down({ button: 'left' });
+  await expect(page.locator('#mining')).toBeVisible();
+  await expect.poll(async () => Number(await turf.locator('.slot-count').textContent())).toBeGreaterThanOrEqual(9);
+  await page.mouse.up({ button: 'left' });
+  expect(errors).toEqual([]);
+});
+
 test('a standard gamepad can enter a map, interact and pause', async ({ page }) => {
   await page.addInitScript(disableWebGL);
   await page.addInitScript(() => {
+    HTMLElement.prototype.requestPointerLock = undefined;
     window.padButtons = Array.from({ length: 17 }, () => ({ pressed: false, value: 0 }));
     Object.defineProperty(navigator, 'getGamepads', { value: () => [{
       index: 0, mapping: 'standard', axes: [0, 0, 0, 0], buttons: window.padButtons,
@@ -101,6 +135,15 @@ test('a standard gamepad can enter a map, interact and pause', async ({ page }) 
   await press(0, expect(page.locator('#hud')).toBeVisible());
   await expect(page.locator('body')).toHaveAttribute('data-input', 'gamepad');
   await press(2, expect(page.locator('#message')).toContainText('松鸢'));
+  const { width, height } = page.viewportSize();
+  await page.mouse.move(width/2, height/2);
+  await page.mouse.down();
+  await page.mouse.move(width/2 + 140, height/2 + 97, { steps: 4 });
+  await page.mouse.up();
+  await expect(page.locator('#aim')).toHaveText('风苇');
+  const reed = page.getByRole('button', { name: '风苇' });
+  await press(7, expect(reed.locator('.slot-count')).toHaveText('1'));
+  await press(6, expect(reed.locator('.slot-count')).toBeEmpty());
   await press(9, expect(page.locator('#pause')).toBeVisible());
   await expect(page.locator('#pause-help')).toContainText('摇杆');
 });
@@ -143,8 +186,12 @@ test('lifting a second contact does not interrupt a held touch mining action', a
       type: 'touchStart', touchPoints: [{ x: x + width/2, y: y + height/2, id: 2 }],
     });
     await page.evaluate(() => window.dispatchEvent(new PointerEvent('pointerup', { pointerType: 'touch', pointerId: 999 })));
-    await expect(page.locator('#belt button').nth(3).locator('.slot-count')).toHaveText('1');
+    const reed = page.getByRole('button', { name: '风苇' });
+    await expect(reed.locator('.slot-count')).toHaveText('1');
     await input.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await expect(reed).toHaveAttribute('aria-pressed', 'true');
+    await page.locator('[data-act=place]').tap();
+    await expect(reed.locator('.slot-count')).toBeEmpty();
   } finally {
     await context.close();
   }

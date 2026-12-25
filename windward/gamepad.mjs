@@ -1,7 +1,7 @@
 const empty = { x: 0, z: 0, lookX: 0, lookY: 0, jump: false, sprint: false };
 const axis = (value = 0) => Math.abs(value) < .18 ? 0 : Math.sign(value) * (Math.abs(value) - .18) / .82;
 
-export function createGamepad(onInput, onPress, onMine) {
+export function createGamepad(onInput, onPress, onMine, onPlace) {
   let index = null;
   let previous = [];
   let neutral = false;
@@ -13,6 +13,7 @@ export function createGamepad(onInput, onPress, onMine) {
     const pad = pads[index] ?? Array.from(pads).find((item) => item?.mapping === 'standard');
     if (!pad) {
       if (previous[7]) onMine(false);
+      if (previous[6]) onPlace(false);
       index = null;
       previous = [];
       neutral = false;
@@ -26,7 +27,8 @@ export function createGamepad(onInput, onPress, onMine) {
     if (!neutral) return empty;
     if (active) onInput();
     if (buttons[7] !== previous[7]) onMine(Boolean(buttons[7]));
-    for (const i of [0,1,2,3,4,5,6,9,11,12,13,14,15]) {
+    if (buttons[6] !== previous[6]) onPlace(Boolean(buttons[6]));
+    for (const i of [0,1,2,3,4,5,9,11,12,13,14,15]) {
       if (buttons[i] && !previous[i]) onPress(i);
     }
     previous = buttons;

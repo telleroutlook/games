@@ -78,9 +78,13 @@ export function canIgnite(world, at = world.player.at, reach = 3.4) {
   return !world.lit && distance <= reach && litCount(world) === world.map.sockets.length;
 }
 
+export function canDig(world, at, id = world.cells.get(key(...at))) {
+  return Boolean(blocks[id]?.time && !campFloor(world.map, at) && world.inventory[id] < 999);
+}
+
 export function dig(world, at) {
   const id = world.cells.get(key(...at));
-  if (!blocks[id]?.time || campFloor(world.map, at) || world.inventory[id] >= 999) return false;
+  if (!canDig(world, at, id)) return false;
   edit(world, at, null);
   world.inventory[id] += 1;
   return true;
@@ -96,13 +100,18 @@ function spawnSpace(map, [x, y, z]) {
 }
 
 function overlapsBlock([px, py, pz], [x, y, z]) {
-  return px + RADIUS > x && px - RADIUS < x + 1
-    && pz + RADIUS > z && pz - RADIUS < z + 1 && py + HEIGHT > y && py < y + 1;
+  return px + RADIUS - EPS >= x && px - RADIUS + EPS < x + 1
+    && pz + RADIUS - EPS >= z && pz - RADIUS + EPS < z + 1
+    && py + HEIGHT - EPS >= y && py + EPS < y + 1;
+}
+
+export function canPlace(world, at, id) {
+  return Boolean(world.inventory[id] && inBounds(world.map, ...at) && !world.cells.has(key(...at))
+    && !spawnSpace(world.map, at) && !overlapsBlock(world.player.at, at));
 }
 
 export function place(world, at, id) {
-  if (!world.inventory[id] || !inBounds(world.map, ...at) || world.cells.has(key(...at))
-    || spawnSpace(world.map, at) || overlapsBlock(world.player.at, at)) return false;
+  if (!canPlace(world, at, id)) return false;
   edit(world, at, id);
   world.inventory[id] -= 1;
   return true;

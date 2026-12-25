@@ -76,3 +76,14 @@ test('a lamp repels a wind wisp and a knockout respawns the explorer', () => {
   assert.deepEqual(world.player.at, map.spawn);
   assert.equal(world.player.hp, 5);
 });
+
+test('a crouched player can place a bridge block just under their feet', () => {
+  const world = createWorld(MAPS[0]);
+  world.player.at = [16.5, 4.9995, 23.1];
+  world.player.grounded = true;
+  world.inventory.plank = 2;
+  const spot = bridgeCell(world, [0, -.55, -1]);
+  assert.deepEqual(spot, [16, 4, 22]);
+  assert.equal(place(world, spot, 'plank'), true);
+  assert.equal(place(world, [16, 5, 22], 'plank'), false);
+});
