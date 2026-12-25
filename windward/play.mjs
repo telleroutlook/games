@@ -1,0 +1,815 @@
+import { MAPS } from './maps.mjs';
+import {
+  belt, blocks, bridgeCell, campFloor, canCraft, canIgnite, craft, createWorld, dig, key, litCount, place,
+  recipes, serialize, stepPlayer, stepWisp, trace,
+} from './engine.mjs';
+import { createLiteView } from './lite-view.mjs';
+import { createGamepad } from './gamepad.mjs';
+
+const $ = (id) => document.getElementById(id);
+const canvas = $('field');
+const liteCanvas = $('field-lite');
+const primaryTouch = matchMedia('(pointer: coarse)');
+const touches = new Map();
+const digSources = new Set();
+let input = primaryTouch.matches ? 'touch' : 'keyboard';
+let touchSneak = false;
+let padSneak = false;
+let touchSprintId = null;
+let lastForwardTap = -Infinity;
+let webgl, lite, graphicsRequest, graphicsLost = false;
+function text(id, value) {
+  const element = $(id);
+  if (element.textContent !== value) element.textContent = value;
+}
+const controls = new Set();
+const movement = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ShiftLeft', 'ShiftRight',
+  'ControlLeft', 'ControlRight', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'];
+const modals = ['pause', 'crafting', 'chat', 'online'].map($);
+let view, world, target, ghost, socket, ownId, positionTimer, sessionTimer, lastPose;
+let yaw = 0;
+let pitch = 0;
+let aim = [0, 0, -1];
+let slot = 2;
+let progress = 0;
+let mined = '';
+let elapsed = 0;
+let liteFrameId;
+let previousLiteTime;
+let playing = false;
+let messageUntil = 0;
+let linesRead = 0;
+let greeted = false;
+let wispHits = 0;
+let wispAway = 0;
+let drag = null;
+let pendingPause = false;
+
+const hints = {
+  keyboard: 'WASD 移动 · E 制作 · F 交互 · Esc 暂停',
+  touch: '拖动画面转向 · 按住采集',
+  gamepad: '双摇杆移动与转向 · RT 采集 · LT 放置 · Y 制作',
+};
+const help = {
+  keyboard: 'WASD 移动，空格跳。鼠标或方向键转向。左键或 Q 采集，右键或 R 放置。Shift 蹲行，Ctrl 疾跑，E 制作，F 交互，T 聊天。',
+  touch: '左侧方向键移动，拖动画面转向。连点两次前进并按住可疾跑。长按「采集」，轻点「放置」。「蹲行」可随时切换。',
+  gamepad: '左摇杆移动，右摇杆转向。A 跳，RT 采集，LT 放置。LB 与 RB 切换物品。X 交互，Y 制作，按下右摇杆蹲行，按下左摇杆疾跑。',
+};
+
+function setInput(value) {
+  if (document.body.dataset.input === value) return;
+  input = value;
+  if (value !== 'keyboard' && document.pointerLockElement === canvas) {
+    document.exitPointerLock();
+  }
+  document.body.dataset.input = value;
+  text('controls-hint', hints[value]);
+  text('pause-help', help[value]);
+}
+
+function pressed(code) {
+  return controls.has(code) || [...touches.values()].includes(code);
+}
+
+function sneaking() {
+  return pressed('ShiftLeft') || pressed('ShiftRight') || touchSneak || padSneak;
+}
+
+function mapChoice() {
+  return MAPS.find(({ id }) => id === $('map-choice').value) ?? MAPS[0];
+}
+
+function storageKey(map) {
+  return `windward-v1:${map.id}`;
+}
+
+function load(map) {
+  try { return JSON.parse(localStorage.getItem(storageKey(map))); }
+  catch { return null; }
+}
+
+function save() {
+  if (!socket) {
+    try { localStorage.setItem(storageKey(world.map), JSON.stringify(serialize(world))); }
+    catch { say('此浏览器无法写入本地存档。'); }
+  }
+}
+
+function say(text, duration = 6) {
+  $('message').textContent = text;
+  messageUntil = elapsed + duration;
+}
+
+function setupWorld(map, saved) {
+  world = createWorld(map, saved);
+  world.peers = new Map();
+  yaw = map.yaw;
+  pitch = -0.11;
+  elapsed = 0;
+  linesRead = 0;
+  greeted = false;
+  wispHits = 0;
+  wispAway = 0;
+  target = null;
+  lastPose = null;
+  progress = 0;
+  slot = 2;
+  $('map-name').textContent = map.name;
+  view.populate(world);
+  syncHud();
+}
+
+function previewMap() {
+  const map = mapChoice();
+  $('map-description').textContent = map.description;
+  $('start').firstChild.textContent = load(map) ? '继续探索 ' : '踏上群岛 ';
+  if (view) setupWorld(map);
+}
+
+function syncHud() {
+  const count = litCount(world);
+  $('objective').textContent = world.lit ? '信风台已亮' : `信风台 ${count} / ${world.map.sockets.length}`;
+  $('hearts').textContent = '◆'.repeat(world.player.hp) + '◇'.repeat(5 - world.player.hp);
+  $('hearts').setAttribute('aria-label', `生命 ${world.player.hp} / 5`);
+  $('item').textContent = blocks[belt[slot]].name;
+  [...$('belt').children].forEach((button, i) => {
+    button.classList.toggle('empty', !world.inventory[belt[i]]);
+    button.setAttribute('aria-pressed', String(i === slot));
+    button.lastChild.textContent = world.inventory[belt[i]] || '';
+  });
+}
+
+function releaseInput() {
+  controls.clear();
+  touches.clear();
+  touchSneak = false;
+  padSneak = false;
+  touchSprintId = null;
+  lastForwardTap = -Infinity;
+  document.querySelector('[data-act=sneak]').setAttribute('aria-pressed', 'false');
+  digSources.clear();
+  progress = 0;
+  clearTimeout(drag?.timer);
+  drag = null;
+}
+
+function lock() {
+  canvas.focus({ preventScroll: true });
+  if (input !== 'keyboard' || document.pointerLockElement === canvas || !canvas.requestPointerLock) return;
+  try {
+    const request = canvas.requestPointerLock();
+    request?.catch(() => {});
+  } catch {
+    // Drag and arrow keys remain available without pointer lock.
+  }
+}
+
+function openDialog(dialog) {
+  releaseInput();
+  if (document.pointerLockElement === canvas) document.exitPointerLock();
+  if (!dialog.open) dialog.showModal();
+}
+
+function closeDialog(dialog) {
+  if (dialog.open) dialog.close();
+  if (playing) lock();
+}
+
+function play() {
+  playing = true;
+  releaseInput();
+  $('lobby').hidden = true;
+  $('hud').hidden = false;
+  $('open-chat').hidden = !socket;
+  $('pause-chat').hidden = !socket;
+  $('message').textContent = '';
+  lock();
+  const tip = input === 'touch' ? '拖动画面转向。长按「采集」可收集材料，靠近织风者可对话。'
+    : socket && input === 'keyboard' ? '点击画面锁定鼠标，也可以拖动转向。找织风者问路，或先采木。'
+    : '找织风者问路，或先采集附近的云杉木。';
+  say(tip, 8);
+}
+
+function leave() {
+  if (!socket) save();
+  playing = false;
+  releaseInput();
+  if (document.pointerLockElement === canvas) document.exitPointerLock();
+  if (socket) {
+    const connected = socket;
+    socket = null;
+    connected.close();
+  }
+  clearInterval(positionTimer);
+  clearTimeout(sessionTimer);
+  modals.forEach((dialog) => { if (dialog.open) dialog.close(); });
+  $('lobby').hidden = false;
+  $('hud').hidden = true;
+  $('chat-log').replaceChildren();
+  previewMap();
+}
+
+function select(index) {
+  slot = (index + belt.length) % belt.length;
+  syncHud();
+}
+
+const distance = (a, b) => Math.hypot(...a.map((coordinate, i) => coordinate - b[i]));
+const center = (at) => at.map((v) => v + 0.5);
+
+function focusKind() {
+  if (distance(world.player.at, world.map.npc.position) < 3) return 'guide';
+  if (distance(world.player.at, center(world.map.core)) < 3.4) return 'core';
+  return '';
+}
+
+function interact() {
+  const kind = focusKind();
+  if (kind === 'guide') {
+    const { npc } = world.map;
+    greeted = true;
+    say(`${npc.name} · ${npc.lines[linesRead++ % npc.lines.length]}`, 10);
+  } else if (kind === 'core') {
+    if (litCount(world) < world.map.sockets.length) {
+      say('在三个发光方框内各放一盏风灯，再启动信风台。');
+    } else if (canIgnite(world)) {
+      if (socket) transmit({ kind: 'activate' });
+      else {
+        world.lit = true;
+        changed(false);
+        say('信风台重新发出信号。风灵离开了这座群岛。', 10);
+      }
+    } else say('信风台正在引导远方的船只。你可以继续开路和搭建。');
+  }
+}
+
+function showRecipes() {
+  const items = Object.entries(recipes).map(([id, recipe]) => {
+    const button = document.createElement('button');
+    const ingredients = Object.entries(recipe.cost).map(([type, count]) => `${blocks[type].name} ×${count}`).join(' + ');
+    button.textContent = `${blocks[id].name} ×${recipe.count} · ${ingredients}`;
+    button.dataset.recipe = id;
+    button.disabled = !canCraft(world, id);
+    button.onclick = () => {
+      if (socket) transmit({ kind: 'craft', id });
+      else if (craft(world, id)) changed(false);
+      showRecipes();
+    };
+    return button;
+  });
+  $('recipes').replaceChildren(...items);
+}
+
+function openCrafting() {
+  showRecipes();
+  openDialog($('crafting'));
+}
+
+function changed(rebuild = true) {
+  if (rebuild) view.populate(world);
+  syncHud();
+  save();
+}
+
+function placeBlock() {
+  const at = ghost ?? target?.face;
+  if (!at) return;
+  const id = belt[slot];
+  if (!world.inventory[id]) {
+    say(`没有可放置的${blocks[id].name}。`);
+    return;
+  }
+  if (socket) transmit({ kind: 'place', at, id });
+  else if (place(world, at, id)) changed();
+}
+
+function windCycle() {
+  const t = elapsed % 100;
+  return Math.min(1, Math.max(0, (t - 35) / 12)) * Math.min(1, (100 - t) / 12);
+}
+
+function moveWisp(dt, storm) {
+  if (!storm || wispAway > elapsed) return;
+  const outcome = stepWisp(world, dt);
+  if (!outcome) return;
+  if (outcome === 'knocked-out') {
+    lastPose = null;
+    transmit({ kind: 'respawn' });
+    say('风灵把你赶回了起点。风灯附近可以躲避它。');
+  } else say('遭到风灵袭击。靠近风灯，或对准风灵按左键驱散。');
+  syncHud();
+}
+
+function attackWisp(eye, storm) {
+  if (!storm || world.lit || wispAway > elapsed) return false;
+  const relative = world.wisp.map((n,i) => n - eye[i]);
+  const range = Math.hypot(...relative);
+  if (range > 3.3 || range < .01 || (target && target.near < range - .3)) return false;
+  if (relative.reduce((sum, n, i) => sum + n * aim[i], 0) / range < .94) return false;
+  wispHits += 1;
+  world.wisp = world.wisp.map((n,i) => i === 1 ? n : n + 1.7 * relative[i] / range);
+  if (wispHits >= 3) {
+    wispAway = elapsed + 20;
+    wispHits = 0;
+    world.wisp = [...world.map.wisp];
+    say('风灵散开了。趁现在继续搭桥。');
+  }
+  return true;
+}
+
+function frame(delta) {
+  const dt = Math.min(.12, Math.max(0, delta));
+  if (!world || document.hidden) return;
+  const pad = pollGamepad();
+  const active = playing && !modals.some((dialog) => dialog.open);
+  if (active || !playing) elapsed += dt;
+  const breeze = playing ? windCycle() : .13;
+  const storm = breeze > .53;
+  const forecast = world.lit ? '信号恢复' : storm ? '风暴 · 风灵出没' : '微风';
+  text('wind', socket && playing ? `${forecast} · ${world.peers.size + 1} 人` : forecast);
+  const p = world.player;
+  if (active) {
+    const forward = Number(pressed('KeyW')) - Number(pressed('KeyS')) - pad.z;
+    const side = Number(pressed('KeyD')) - Number(pressed('KeyA')) + pad.x;
+    const horizontal = Number(pressed('ArrowRight')) - Number(pressed('ArrowLeft'));
+    const vertical = Number(pressed('ArrowDown')) - Number(pressed('ArrowUp'));
+    turn((horizontal + pad.lookX)*dt*670, (vertical + pad.lookY)*dt*535);
+    const normalize = Math.max(1, Math.hypot(forward, side));
+    const dx = (side * Math.cos(yaw) - forward * Math.sin(yaw)) / normalize;
+    const dz = (-side * Math.sin(yaw) - forward * Math.cos(yaw)) / normalize;
+    const motion = { dx, dz, jump: pressed('Space') || pad.jump, sneak: sneaking(),
+      sprint: pressed('ControlLeft') || pressed('ControlRight') || touchSprintId !== null || pad.sprint };
+    const substeps = Math.max(1, Math.ceil(dt / .015));
+    for (let k = 0; k < substeps; k += 1) {
+      if (stepPlayer(world, dt / substeps, motion) === 'fell') {
+        lastPose = null;
+        transmit({ kind: 'respawn' });
+        say('跌进了潮雾，回到出发地。下次可以蹲行到桥边，防止踏空。');
+        syncHud();
+        break;
+      }
+    }
+    moveWisp(dt, storm);
+  }
+  let eye = [p.at[0], p.at[1] + (sneaking() ? 1.34 : 1.59), p.at[2]];
+  let look = pitch;
+  if (!playing) {
+    eye = [world.map.spawn[0] + 3.5 * Math.sin(yaw), world.map.spawn[1] + 5.6,
+      world.map.spawn[2] + 3.5 * Math.cos(yaw)];
+    look = -.32;
+  }
+  aim = [-Math.sin(yaw) * Math.cos(look), Math.sin(look), -Math.cos(yaw) * Math.cos(look)];
+  target = active ? trace(world.cells, eye, aim) : null;
+  ghost = active && sneaking() && world.inventory[belt[slot]]
+    ? bridgeCell(world, aim) : null;
+  if (active && digSources.size && target && blocks[target.id]?.time) {
+    const id = key(...target.at);
+    progress = id === mined ? progress + dt / blocks[target.id].time : 0;
+    mined = id;
+    if (progress >= 1) {
+      if (socket) transmit({ kind: 'dig', at: target.at });
+      else if (dig(world, target.at)) changed();
+      progress = 0;
+      mined = '';
+    }
+  } else {
+    progress = 0;
+    mined = '';
+  }
+  if (playing) {
+    const focus = active && focusKind();
+    if (focus === 'guide' && !greeted && elapsed > messageUntil) {
+      greeted = true;
+      say(`${world.map.npc.name} · ${world.map.npc.greeting}`);
+    }
+    const interactKey = { touch: '交互', keyboard: 'F', gamepad: 'X' }[input];
+    const placeKey = { touch: '放置', keyboard: '右键', gamepad: 'LT' }[input];
+    text('prompt', ghost ? `${placeKey} · 延伸栈道` : focus === 'guide'
+      ? `${interactKey} · 与${world.map.npc.name}对话` : focus === 'core' ? `${interactKey} · 查看信风台` : '');
+    text('aim', target
+      ? campFloor(world.map, target.at) ? '营地地基' : blocks[target.id].name
+      : '');
+    $('mining').hidden = !progress;
+    $('mining').value = Math.min(1, progress);
+    if (elapsed > messageUntil && $('message').textContent) $('message').textContent = '';
+  }
+  view.draw({ world, yaw, pitch: look, eye, target, ghost,
+    weather: breeze, storm: storm && wispAway <= elapsed, time: elapsed, forecast: !playing, paused: playing && !active });
+}
+
+function transmit(message) {
+  if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
+}
+
+function appendChat(name, text) {
+  const row = document.createElement('li');
+  row.textContent = `${name} · ${text}`;
+  const log = $('chat-log');
+  log.append(row);
+  if (log.children.length > 32) log.firstElementChild.remove();
+  log.scrollTop = log.scrollHeight;
+  if (!$('chat').open) say(row.textContent);
+}
+
+function connect(name) {
+  if (socket || !view) return;
+  const url = new URL('/api/sandbox/windward', location.href);
+  url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  url.searchParams.set('map', mapChoice().id);
+  url.searchParams.set('name', name);
+  const ws = new WebSocket(url);
+  socket = ws;
+  $('online-status').textContent = '正在接入…';
+  ws.onmessage = ({ data }) => {
+    if (socket !== ws) return;
+    const message = JSON.parse(data);
+    switch (message.type) {
+      case 'welcome':
+        setupWorld(mapChoice(), { version: 1, edits: message.edits, inventory: message.inventory, lit: message.lit });
+        ownId = message.id;
+        for (const peer of message.peers) world.peers.set(peer.id, peer);
+        $('online').close();
+        play();
+        sessionTimer = setTimeout(() => {
+          $('lobby-status').textContent = '本次联机会话已结束。';
+          leave();
+        }, message.sessionMs);
+        clearInterval(positionTimer);
+        positionTimer = setInterval(() => {
+          if (!playing || document.hidden || modals.some((dialog) => dialog.open)) return;
+          const at = world.player.at.map((n) => Number(n.toFixed(2)));
+          if (lastPose && distance(at, lastPose) < .20) return;
+          lastPose = at;
+          transmit({ kind: 'pose', at, yaw: Math.round(yaw * 100) / 100 });
+        }, 820);
+        break;
+      case 'terrain':
+        if (message.spot) {
+          if (message.id) world.cells.set(message.spot, message.id);
+          else world.cells.delete(message.spot);
+        }
+        world.lit = message.lit;
+        view.populate(world);
+        syncHud();
+        break;
+      case 'inventory':
+        world.inventory = message.inventory;
+        syncHud();
+        if ($('crafting').open) showRecipes();
+        break;
+      case 'peer':
+        if (message.peer.id !== ownId) world.peers.set(message.peer.id, message.peer);
+        break;
+      case 'leave':
+        world.peers.delete(message.id);
+        break;
+      case 'chat':
+        appendChat(message.name, message.text);
+        break;
+      case 'notice':
+        say(message.text);
+        break;
+      case 'error':
+        $('online-status').textContent = message.text;
+        $('lobby-status').textContent = message.text;
+        break;
+    }
+  };
+  ws.onclose = () => {
+    if (socket !== ws) return;
+    clearInterval(positionTimer);
+    if (playing) {
+      leave();
+      $('lobby-status').textContent ||= '联机已结束。';
+    } else {
+      socket = null;
+      if ($('online-status').textContent === '正在接入…') $('online-status').textContent = '暂时无法接入群岛。';
+    }
+  };
+}
+
+function turn(dx, dy) {
+  yaw -= dx * .0023;
+  yaw = Math.atan2(Math.sin(yaw), Math.cos(yaw));
+  pitch = Math.max(-1.53, Math.min(1.53, pitch - dy * .0023));
+}
+
+function startDig(source) {
+  if (!playing || modals.some((dialog) => dialog.open)) return;
+  const [x,y,z] = world.player.at;
+  if (attackWisp([x, y + (sneaking() ? 1.34 : 1.59), z], windCycle() > .53)) return;
+  if (target && campFloor(world.map, target.at)) {
+    say('营地地基用来保护重生点。可以采集附近的木材、风苇和潮珀。');
+    return;
+  }
+  digSources.add(source);
+}
+
+for (const map of MAPS) $('map-choice').append(new Option(map.name, map.id));
+for (const [i,id] of belt.entries()) {
+  const button = document.createElement('button');
+  const number = document.createElement('span');
+  const swatch = document.createElement('i');
+  const count = document.createElement('span');
+  number.className = 'slot-number';
+  number.textContent = i + 1;
+  swatch.className = 'swatch';
+  swatch.style.setProperty('--swatch', blocks[id].color);
+  count.className = 'slot-count';
+  button.title = blocks[id].name;
+  button.setAttribute('aria-label', blocks[id].name);
+  button.append(number, swatch, count);
+  button.onclick = () => select(i);
+  $('belt').append(button);
+}
+
+$('map-choice').onchange = previewMap;
+$('start').onclick = () => {
+  if (view && !socket) {
+    const map = mapChoice();
+    setupWorld(map, load(map));
+    play();
+  }
+};
+$('join-online').onclick = () => openDialog($('online'));
+$('close-online').onclick = () => { if (!playing && socket) { socket.close(); socket = null; } $('online').close(); };
+$('online-form').onsubmit = (event) => { event.preventDefault(); connect($('call-sign').value.trim()); };
+$('menu').onclick = () => openDialog($('pause'));
+$('open-chat').onclick = () => { if (playing && socket) openDialog($('chat')); };
+$('pause-chat').onclick = () => {
+  if (!socket) return;
+  $('pause').close();
+  openDialog($('chat'));
+};
+$('resume').onclick = () => closeDialog($('pause'));
+$('leave').onclick = leave;
+$('close-crafting').onclick = () => closeDialog($('crafting'));
+$('close-chat').onclick = () => closeDialog($('chat'));
+$('chat-form').onsubmit = (event) => {
+  event.preventDefault();
+  transmit({ kind: 'chat', text: $('chat-input').value });
+  $('chat-input').value = '';
+};
+for (const dialog of modals) dialog.addEventListener('cancel', (event) => {
+  event.preventDefault();
+  if (dialog.id === 'online') $('close-online').click();
+  else closeDialog(dialog);
+});
+
+document.addEventListener('pointerlockchange', () => {
+  if (input !== 'keyboard' || document.pointerLockElement === canvas || !playing
+    || modals.some((dialog) => dialog.open)) return;
+  releaseInput();
+  if (!pendingPause) {
+    pendingPause = true;
+    requestAnimationFrame(() => {
+      pendingPause = false;
+      if (playing && !document.pointerLockElement && !modals.some((dialog) => dialog.open)) openDialog($('pause'));
+    });
+  }
+});
+document.addEventListener('keydown', (event) => {
+  if (!playing || modals.some((dialog) => dialog.open)) return;
+  const { code } = event;
+  if (event.metaKey || event.altKey || event.target.closest?.('button, input, textarea, select, a')) return;
+  if (movement.includes(code)) {
+    setInput('keyboard');
+    event.preventDefault();
+    controls.add(code);
+  }
+  if (event.repeat || event.ctrlKey) return;
+  if (/^(Digit[1-7]|Key[EFQRT]|Escape)$/.test(code)) setInput('keyboard');
+  if (/^Digit[1-7]$/.test(code)) select(Number(code.at(-1)) - 1);
+  if (code === 'KeyQ') startDig('keyboard');
+  if (code === 'KeyR') placeBlock();
+  if (code === 'KeyF') interact();
+  if (code === 'KeyE') openCrafting();
+  if (code === 'KeyT') {
+    event.preventDefault();
+    if (socket) openDialog($('chat'));
+    else say('进入联机群岛后可使用聊天。');
+  }
+  if (code === 'Escape') {
+    event.preventDefault();
+    openDialog($('pause'));
+  }
+});
+document.addEventListener('keyup', (event) => {
+  controls.delete(event.code);
+  if (event.code === 'KeyQ') digSources.delete('keyboard');
+});
+document.addEventListener('visibilitychange', () => { if (document.hidden) releaseInput(); });
+document.addEventListener('mousemove', (event) => {
+  if (document.pointerLockElement === canvas) turn(event.movementX, event.movementY);
+});
+canvas.addEventListener('pointerdown', (event) => {
+  if (!playing || modals.some((dialog) => dialog.open)) return;
+  const direct = event.pointerType === 'touch' || event.pointerType === 'pen';
+  setInput(direct ? 'touch' : 'keyboard');
+  if (event.button === 2 && !direct) return placeBlock();
+  if (event.button !== 0) return;
+  if (document.pointerLockElement === canvas && !direct) return startDig(event.pointerId);
+  if (!drag) {
+    drag = { id: event.pointerId, x: event.clientX, y: event.clientY,
+      originX: event.clientX, originY: event.clientY, moved: false };
+    canvas.setPointerCapture(event.pointerId);
+    if (!direct) {
+      lock();
+      drag.timer = setTimeout(() => {
+        if (drag?.id === event.pointerId && !drag.moved) startDig(event.pointerId);
+      }, 160);
+    }
+  }
+});
+canvas.addEventListener('pointermove', (event) => {
+  if (drag?.id !== event.pointerId || document.pointerLockElement === canvas) return;
+  const dx = event.clientX - drag.x;
+  const dy = event.clientY - drag.y;
+  if (!drag.moved && Math.hypot(event.clientX - drag.originX, event.clientY - drag.originY) > 4) {
+    drag.moved = true;
+    clearTimeout(drag.timer);
+    digSources.delete(event.pointerId);
+  }
+  const gain = event.pointerType === 'touch' || event.pointerType === 'pen' ? 1.85 : 1;
+  turn(dx*gain, dy*gain);
+  Object.assign(drag, { x: event.clientX, y: event.clientY });
+});
+canvas.addEventListener('contextmenu', (event) => event.preventDefault());
+function finishPointer(event) {
+  touches.delete(event.pointerId);
+  digSources.delete(event.pointerId);
+  if (touchSprintId === event.pointerId) touchSprintId = null;
+  if (drag?.id === event.pointerId) {
+    clearTimeout(drag.timer);
+    drag = null;
+  }
+}
+window.addEventListener('pointerup', finishPointer);
+window.addEventListener('pointercancel', finishPointer);
+window.addEventListener('lostpointercapture', finishPointer);
+window.addEventListener('blur', releaseInput);
+window.addEventListener('wheel', (event) => {
+  if (playing && !event.ctrlKey && event.deltaY && !modals.some((dialog) => dialog.open)) {
+    event.preventDefault();
+    select(slot + Math.sign(event.deltaY));
+  }
+}, { passive: false });
+document.addEventListener('pointerdown', (event) => {
+  if (event.pointerType === 'touch' || event.pointerType === 'pen') setInput('touch');
+  else if (event.target.closest?.('#lobby')) setInput('keyboard');
+}, true);
+primaryTouch.addEventListener?.('change', () => {
+  if (!playing && input !== 'gamepad') setInput(primaryTouch.matches ? 'touch' : 'keyboard');
+});
+for (const button of document.querySelectorAll('[data-move], [data-act]')) {
+  const code = button.dataset.move || (button.dataset.act === 'jump' ? 'Space' : '');
+  button.addEventListener('pointerdown', (event) => {
+    button.setPointerCapture(event.pointerId);
+    if (code) touches.set(event.pointerId, code);
+    if (code === 'KeyW') {
+      const now = performance.now();
+      if (now - lastForwardTap < 280) touchSprintId = event.pointerId;
+      lastForwardTap = now;
+    }
+    if (button.dataset.act === 'dig') startDig(event.pointerId);
+    if (button.dataset.act === 'place') placeBlock();
+    if (button.dataset.act === 'talk') interact();
+    if (button.dataset.act === 'craft') openCrafting();
+    if (button.dataset.act === 'sneak') {
+      touchSneak = !touchSneak;
+      button.setAttribute('aria-pressed', String(touchSneak));
+    }
+  });
+}
+
+function gamepadPress(button) {
+  const panel = modals.find((dialog) => dialog.open);
+  if (!playing || panel) {
+    if (button === 1 && panel) {
+      if (panel.id === 'online') $('close-online').click();
+      else closeDialog(panel);
+      return;
+    }
+    const actions = [...(panel ?? $('lobby')).querySelectorAll('button:not(:disabled), select, input')];
+    const at = actions.indexOf(document.activeElement);
+    if (button === 12 || button === 13) {
+      actions[at < 0 ? 0 : (at + (button === 13 ? 1 : actions.length - 1)) % actions.length]?.focus();
+    } else if ([14,15].includes(button) && document.activeElement instanceof HTMLSelectElement) {
+      const field = document.activeElement;
+      field.selectedIndex = Math.max(0, Math.min(field.options.length - 1, field.selectedIndex + (button === 14 ? -1 : 1)));
+      field.dispatchEvent(new Event('change'));
+    } else if (button === 0) {
+      if (document.activeElement instanceof HTMLButtonElement && at >= 0) document.activeElement.click();
+      else if (at < 0 && !panel) $('start').click();
+    }
+    return;
+  }
+  if (button === 1 || button === 9) openDialog($('pause'));
+  if (button === 2) interact();
+  if (button === 3) openCrafting();
+  if (button === 4) select(slot - 1);
+  if (button === 5) select(slot + 1);
+  if (button === 6) placeBlock();
+  if (button === 11) padSneak = !padSneak;
+}
+
+const pollGamepad = createGamepad(() => setInput('gamepad'), gamepadPress, (active) => {
+  if (active) startDig('gamepad');
+  else digSources.delete('gamepad');
+});
+
+function drawCanvasFrame(now) {
+  const dt = (now - (previousLiteTime ?? now)) / 1000;
+  previousLiteTime = now;
+  frame(dt);
+  liteFrameId = requestAnimationFrame(drawCanvasFrame);
+}
+
+async function applyGraphics() {
+  if (!webgl && !graphicsLost && $('quality').value !== 'lite') {
+    let context;
+    try { context = canvas.getContext('webgl2', { antialias: true, powerPreference: 'high-performance' }); }
+    catch {}
+    if (context) {
+      graphicsRequest ??= import('./view.mjs').then(async ({ createView }) => {
+        if (!graphicsLost) {
+          webgl = await createView(canvas, context, (dt) => {
+            if (webgl && view === webgl) frame(dt);
+          });
+        }
+      }).catch((error) => {
+        console.warn('Windward switched to Canvas compatibility mode.', error);
+        graphicsLost = true;
+      }).finally(() => { graphicsRequest = null; });
+      await graphicsRequest;
+    } else graphicsLost = true;
+  }
+  const setting = $('quality').value;
+  const low = setting === 'low' || (setting === 'auto'
+    && (primaryTouch.matches || navigator.hardwareConcurrency <= 4 || navigator.deviceMemory <= 4));
+  let nextView;
+  if (!webgl || graphicsLost || setting === 'lite') {
+    lite ??= createLiteView(liteCanvas);
+    nextView = lite;
+    liteCanvas.hidden = false;
+    text('quality-status', graphicsLost ? '正在使用兼容画面。' : '');
+  } else {
+    nextView = webgl;
+    webgl.setQuality(low ? 'low' : 'high');
+    liteCanvas.hidden = true;
+    text('quality-status', setting === 'auto' ? (low ? '当前使用流畅画质。' : '当前使用高清画质。') : '');
+  }
+  if (world && view !== nextView) nextView.populate(world);
+  view = nextView;
+  webgl?.setActive(view === webgl);
+  if (view === lite) {
+    liteFrameId ??= requestAnimationFrame(drawCanvasFrame);
+  } else {
+    cancelAnimationFrame(liteFrameId);
+    liteFrameId = undefined;
+    previousLiteTime = undefined;
+  }
+}
+
+canvas.addEventListener('webglcontextlost', (event) => {
+  event.preventDefault();
+  graphicsLost = true;
+  applyGraphics();
+  if (playing) say('图形暂时不可用，已切换至兼容画面。');
+});
+canvas.addEventListener('webglcontextrestored', () => {
+  webgl?.dispose();
+  webgl = undefined;
+  graphicsLost = false;
+  requestAnimationFrame(applyGraphics);
+});
+$('quality').onchange = () => {
+  try { localStorage.setItem('windward-quality', $('quality').value); } catch {}
+  applyGraphics();
+};
+primaryTouch.addEventListener?.('change', applyGraphics);
+
+function updateViewport() {
+  const viewport = window.visualViewport;
+  if (!viewport) return;
+  const root = document.documentElement;
+  root.style.setProperty('--visible-height', `${viewport.height}px`);
+  root.style.setProperty('--visible-top', `${viewport.offsetTop}px`);
+  document.body.toggleAttribute('data-keyboard-open', window.innerHeight - viewport.height > 90 && viewport.scale < 1.05);
+}
+window.visualViewport?.addEventListener('resize', updateViewport);
+window.visualViewport?.addEventListener('scroll', updateViewport);
+updateViewport();
+setInput(input);
+try {
+  const chosen = localStorage.getItem('windward-quality');
+  if (['auto','high','low','lite'].includes(chosen)) $('quality').value = chosen;
+} catch {}
+const entryButtons = [$('start'), $('join-online')];
+entryButtons.forEach((button) => { button.disabled = true; });
+applyGraphics().then(() => {
+  previewMap();
+  entryButtons.forEach((button) => { button.disabled = false; });
+}).catch(() => {
+  text('lobby-status', '当前浏览器无法绘制游戏画面。');
+});

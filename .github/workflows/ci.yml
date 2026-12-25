@@ -1,0 +1,63 @@
+name: Verify and publish
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: games-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:browser
+
+  publish:
+    needs: verify
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Publish tested revision
+        run: |
+          mkdir -p public
+          printf '%s\n' "$GITHUB_SHA" > public/release.txt
+          npm run deploy -- --tag "$GITHUB_SHA"
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_SEND_TELEMETRY: "false"
+      - name: Verify public game and revision
+        run: |
+          for attempt in $(seq 1 18); do
+            revision=$(curl -fsS --max-time 10 "https://3we.org/release.txt?commit=$GITHUB_SHA" || true)
+            if [ "$revision" = "$GITHUB_SHA" ]; then
+              curl -fsS --max-time 10 https://3we.org/windward/ | grep '逆风群岛'
+              exit 0
+            fi
+            sleep 5
+          done
+          exit 1

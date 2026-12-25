@@ -1,0 +1,267 @@
+import { generateWorld } from './maps.mjs';
+
+export const blocks = {
+  turf: { name: '风苔', color: '#6d966e', time: 0.32 },
+  shale: { name: '青页岩', color: '#617888', time: 0.62 },
+  timber: { name: '云杉木', color: '#a47952', time: 0.45 },
+  reed: { name: '风苇', color: '#bdae64', time: 0.25 },
+  amber: { name: '潮珀', color: '#e78945', time: 0.58 },
+  plank: { name: '栈木', color: '#d5a06a', time: 0.32 },
+  lamp: { name: '风灯', color: '#fbd78b', time: 0.24 },
+  core: { name: '信风台', color: '#78c8bf' },
+  bedrock: { name: '老岩', color: '#414952' },
+};
+
+export const belt = ['turf', 'shale', 'timber', 'reed', 'amber', 'plank', 'lamp'];
+export const recipes = {
+  plank: { cost: { timber: 1 }, count: 4 },
+  lamp: { cost: { reed: 1, amber: 1 }, count: 1 },
+};
+export const key = (x, y, z) => `${x},${y},${z}`;
+const RADIUS = 0.29;
+const HEIGHT = 1.72;
+const EPS = 0.001;
+const INSIDE = (value, min, max) => value >= min && value < max;
+
+export function createWorld(map, saved) {
+  const cells = generateWorld(map);
+  const changes = new Map();
+  const inventory = Object.fromEntries(belt.map((id) => [id, 0]));
+  if (saved?.version === 1) {
+    for (const [spot, id] of Object.entries(saved.edits ?? {})) {
+      if (!/^\d+,\d+,\d+$/.test(spot)) continue;
+      const where = spot.split(',').map(Number);
+      if (!inBounds(map, ...where) || protectedCell(cells.get(spot)) || campFloor(map, where)
+        || spawnSpace(map, where) || (id !== null && !belt.includes(id))) continue;
+      setCell(cells, spot, id);
+      changes.set(spot, id);
+    }
+    for (const id of belt) {
+      if (Number.isSafeInteger(saved.inventory?.[id])) inventory[id] = Math.max(0, Math.min(999, saved.inventory[id]));
+    }
+  }
+  const player = { at: [...map.spawn], vy: 0, grounded: false, hp: 5, hurt: 0 };
+  return { map, cells, changes, inventory, player, wisp: [...map.wisp],
+    lit: Boolean(saved?.lit && litCount({ cells, map }) === map.sockets.length) };
+}
+
+export function serialize(world) {
+  return { version: 1, edits: Object.fromEntries(world.changes), inventory: world.inventory, lit: world.lit };
+}
+
+function inBounds(map, x, y, z) {
+  return INSIDE(x, 0, map.size[0]) && INSIDE(z, 0, map.size[1]) && INSIDE(y, 1, 22);
+}
+
+function protectedCell(id) {
+  return id === 'bedrock' || id === 'core';
+}
+
+function setCell(cells, spot, id) {
+  if (id) cells.set(spot, id);
+  else cells.delete(spot);
+}
+
+function edit(world, at, id) {
+  const spot = key(...at);
+  setCell(world.cells, spot, id);
+  world.changes.set(spot, id);
+  if (litCount(world) < world.map.sockets.length) world.lit = false;
+}
+
+export function litCount({ map, cells }) {
+  return map.sockets.filter((spot) => cells.get(key(...spot)) === 'lamp').length;
+}
+
+export function canIgnite(world, at = world.player.at, reach = 3.4) {
+  const distance = Math.hypot(...at.map((n, i) => n - world.map.core[i] - .5));
+  return !world.lit && distance <= reach && litCount(world) === world.map.sockets.length;
+}
+
+export function dig(world, at) {
+  const id = world.cells.get(key(...at));
+  if (!blocks[id]?.time || campFloor(world.map, at) || world.inventory[id] >= 999) return false;
+  edit(world, at, null);
+  world.inventory[id] += 1;
+  return true;
+}
+
+export function campFloor(map, [x, y, z]) {
+  return y < map.spawn[1] && Math.hypot(x + .5 - map.spawn[0], z + .5 - map.spawn[2]) < 2;
+}
+
+function spawnSpace(map, [x, y, z]) {
+  const [sx, sy, sz] = map.spawn;
+  return x === Math.floor(sx) && z === Math.floor(sz) && y >= sy && y < sy + 2;
+}
+
+function overlapsBlock([px, py, pz], [x, y, z]) {
+  return px + RADIUS > x && px - RADIUS < x + 1
+    && pz + RADIUS > z && pz - RADIUS < z + 1 && py + HEIGHT > y && py < y + 1;
+}
+
+export function place(world, at, id) {
+  if (!world.inventory[id] || !inBounds(world.map, ...at) || world.cells.has(key(...at))
+    || spawnSpace(world.map, at) || overlapsBlock(world.player.at, at)) return false;
+  edit(world, at, id);
+  world.inventory[id] -= 1;
+  return true;
+}
+
+export function canCraft(world, id) {
+  if (!Object.hasOwn(recipes, id)) return false;
+  const recipe = recipes[id];
+  return recipe && world.inventory[id] + recipe.count <= 999
+    && Object.entries(recipe.cost).every(([type, count]) => world.inventory[type] >= count);
+}
+
+export function craft(world, id) {
+  if (!canCraft(world, id)) return false;
+  const recipe = recipes[id];
+  for (const [type, count] of Object.entries(recipe.cost)) world.inventory[type] -= count;
+  world.inventory[id] += recipe.count;
+  return true;
+}
+
+export function respawn(world) {
+  Object.assign(world.player, { at: [...world.map.spawn], vy: 0, grounded: false, hp: 5, hurt: 2 });
+}
+
+function collides(cells, [px, py, pz]) {
+  for (let x = Math.floor(px - RADIUS + EPS); x <= Math.floor(px + RADIUS - EPS); x += 1) {
+    for (let y = Math.floor(py + EPS); y <= Math.floor(py + HEIGHT - EPS); y += 1) {
+      for (let z = Math.floor(pz - RADIUS + EPS); z <= Math.floor(pz + RADIUS - EPS); z += 1) {
+        if (cells.has(key(x, y, z))) return true;
+      }
+    }
+  }
+  return false;
+}
+
+function moveAxis(world, axis, distance, ledgeGuard) {
+  if (!distance) return true;
+  const at = world.player.at;
+  const from = at[axis];
+  at[axis] += distance;
+  const test = [...at];
+  test[1] -= 0.09;
+  if (ledgeGuard && !collides(world.cells, test)) {
+    at[axis] = from;
+    return false;
+  }
+  if (!collides(world.cells, at)) return true;
+  let free = 0;
+  let blocked = 1;
+  for (let i = 0; i < 8; i += 1) {
+    const middle = (free + blocked) / 2;
+    at[axis] = from + distance * middle;
+    if (collides(world.cells, at)) blocked = middle;
+    else free = middle;
+  }
+  at[axis] = from + distance * free;
+  return false;
+}
+
+export function stepPlayer(world, dt, { dx, dz, jump, sneak, sprint }) {
+  const p = world.player;
+  p.hurt = Math.max(0, p.hurt - dt);
+  const speed = sneak ? 1.65 : sprint ? 5.65 : 4.25;
+  const ledgeGuard = sneak && p.grounded && !jump;
+  moveAxis(world, 0, dx * speed * dt, ledgeGuard);
+  moveAxis(world, 2, dz * speed * dt, ledgeGuard);
+  if (jump && p.grounded) p.vy = 6.7;
+  p.vy = Math.max(-16, p.vy - 20 * dt);
+  const unobstructed = moveAxis(world, 1, p.vy * dt, false);
+  p.grounded = !unobstructed && p.vy < 0;
+  if (!unobstructed) p.vy = 0;
+  if (p.at[1] < 0.35) {
+    respawn(world);
+    return 'fell';
+  }
+  return null;
+}
+
+export function trace(cells, origin, vector, reach = 5.4) {
+  const cell = origin.map(Math.floor);
+  const motion = vector.map(Math.sign);
+  const delta = vector.map((value) => value ? Math.abs(1 / value) : Infinity);
+  const next = vector.map((value, axis) => value
+    ? ((value > 0 ? cell[axis] + 1 : cell[axis]) - origin[axis]) / value
+    : Infinity);
+  let near = 0;
+  let face;
+  while (near <= reach) {
+    const id = cells.get(key(...cell));
+    if (id) return { id, at: [...cell], face, near };
+    const axis = next[0] <= Math.min(next[1], next[2]) ? 0 : next[1] <= next[2] ? 1 : 2;
+    if (next[axis] === Infinity) break;
+    face = [...cell];
+    cell[axis] += motion[axis];
+    near = next[axis];
+    next[axis] += delta[axis];
+  }
+  return null;
+}
+
+export function bridgeCell(world, direction) {
+  const [px, py, pz] = world.player.at;
+  if (!world.player.grounded || direction[1] > -.24) return null;
+  const across = Math.abs(direction[0]) > Math.abs(direction[2]);
+  const dx = across ? Math.sign(direction[0]) : 0;
+  const dz = across ? 0 : Math.sign(direction[2]);
+  const y = Math.floor(py - .16);
+  let x = Math.floor(px);
+  let z = Math.floor(pz);
+  if (!world.cells.has(key(x, y, z))) {
+    x -= dx;
+    z -= dz;
+  }
+  const edge = across ? (dx > 0 ? x+1-px : px-x) : (dz > 0 ? z+1-pz : pz-z);
+  const spot = [x + dx, y, z + dz];
+  return edge < .46 && edge > -.32 && inBounds(world.map, ...spot)
+    && world.cells.has(key(x, y, z)) && !world.cells.has(key(...spot))
+    && !world.cells.has(key(spot[0], y + 1, spot[2])) ? spot : null;
+}
+
+export function nearLamp(world, at, radius) {
+  const [x, y, z] = at.map(Math.floor);
+  for (let cx = x - radius; cx <= x + radius; cx += 1) {
+    for (let cz = z - radius; cz <= z + radius; cz += 1) {
+      for (let cy = y - 2; cy <= y + 2; cy += 1) {
+        if ((cx + 0.5 - at[0]) ** 2 + (cy + 0.5 - at[1]) ** 2 + (cz + 0.5 - at[2]) ** 2 <= radius ** 2
+          && world.cells.get(key(cx, cy, cz)) === 'lamp') return true;
+      }
+    }
+  }
+  return false;
+}
+
+export function stepWisp(world, dt) {
+  const p = world.player;
+  const toward = p.at.map((n, i) => n - world.wisp[i] + (i === 1 ? .9 : 0));
+  const range = Math.hypot(...toward);
+  const campDistance = Math.hypot(...p.at.map((n, i) => n - world.map.spawn[i]));
+  if (world.lit || range > 22 || range < .01 || campDistance < 4.5) return null;
+  const direction = toward.map((n) => n / range);
+  if (nearLamp(world, p.at, 4)) {
+    const retreat = world.wisp.map((n,i) => n - direction[i] * dt * 1.2);
+    if (!world.cells.has(key(...retreat.map(Math.floor)))) world.wisp = retreat;
+    return null;
+  }
+  if (trace(world.cells, world.wisp, direction, Math.max(0, range - .27))) {
+    const above = [world.wisp[0], world.wisp[1] + dt * .65, world.wisp[2]];
+    if (above[1] < p.at[1] + 3 && !world.cells.has(key(...above.map(Math.floor)))) world.wisp = above;
+    return null;
+  }
+  if (range > 0.75) world.wisp = world.wisp.map((n,i) => n + direction[i] * dt * 1.65);
+  if (range < 1.35 && !p.hurt) {
+    p.hurt = 1.4;
+    p.hp -= 1;
+    if (!p.hp) {
+      respawn(world);
+      return 'knocked-out';
+    }
+    return 'hit';
+  }
+  return null;
+}

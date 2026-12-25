@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#122a2c">
+  <title>逆风群岛</title>
+  <link href="./windward.css" rel="stylesheet">
+  <link href="./terminals.css" rel="stylesheet">
+</head>
+<body>
+  <canvas id="field" aria-label="第一人称群岛" tabindex="0"></canvas>
+  <canvas id="field-lite" aria-hidden="true" hidden></canvas>
+  <section id="lobby" class="lobby">
+    <a class="old-game" href="../">返回游戏大厅</a>
+    <div class="title-block">
+      <div class="wind-mark" aria-hidden="true"><i></i><i></i><i></i></div>
+      <h1>逆风<br>群岛</h1>
+      <p class="intro">在两座岛之间搭一条路。<br>用风苇和潮珀点亮失联的信风台。</p>
+      <label for="map-choice">选择群岛</label>
+      <select id="map-choice" aria-describedby="map-description"></select>
+      <p id="map-description"></p>
+      <div class="lobby-actions">
+        <button id="start" type="button">踏上群岛 <span aria-hidden="true">↗</span></button>
+        <button id="join-online" type="button">联机</button>
+      </div>
+      <p id="lobby-status" role="status"></p>
+    </div>
+  </section>
+
+  <main id="hud" hidden>
+    <div class="status">
+      <div class="status-left"><strong id="map-name"></strong><span id="wind"></span></div>
+      <div id="objective" aria-live="polite"></div>
+      <div class="status-actions">
+        <button id="open-chat" type="button" aria-label="群岛聊天" hidden>聊天</button>
+        <button id="menu" type="button" aria-label="暂停">Ⅱ</button>
+      </div>
+    </div>
+    <span id="crosshair" aria-hidden="true"></span>
+    <p id="aim"></p>
+    <progress id="mining" max="1" value="0" aria-label="采集进度" hidden></progress>
+    <p id="prompt"></p>
+    <div id="message" role="status"></div>
+    <div class="equipment">
+      <div class="equipment-status"><span id="hearts" aria-label="生命"></span><span id="item"></span></div>
+      <div id="belt" aria-label="快捷栏"></div>
+      <p class="keys" id="controls-hint">WASD 移动 · E 制作 · F 交互 · Esc 暂停</p>
+    </div>
+    <div id="touch" aria-label="触屏操控">
+      <div class="touch-pad">
+        <button data-move="KeyW" aria-label="前进">↑</button>
+        <button data-move="KeyA" aria-label="向左">←</button>
+        <button data-move="KeyS" aria-label="后退">↓</button>
+        <button data-move="KeyD" aria-label="向右">→</button>
+      </div>
+      <div class="touch-actions">
+        <button data-act="dig">采集</button><button data-act="place">放置</button>
+        <button data-act="talk">交互</button><button data-act="jump">跳</button>
+        <button data-act="craft">制作</button><button data-act="sneak" aria-pressed="false">蹲行</button>
+      </div>
+    </div>
+  </main>
+
+  <dialog id="pause" class="panel">
+    <h2>暂歇</h2>
+    <p id="pause-help">鼠标转向 · WASD 移动 · 空格跳跃<br>左键采集 · 右键放置 · E 制作 · F 交互</p>
+    <label for="quality">画质</label>
+    <select id="quality">
+      <option value="auto">自动</option>
+      <option value="high">高清</option>
+      <option value="low">流畅</option>
+      <option value="lite">兼容</option>
+    </select>
+    <p id="quality-status" role="status"></p>
+    <button id="resume" type="button">继续探索</button>
+    <button id="pause-chat" type="button" class="quiet" hidden>群岛聊天</button>
+    <button id="leave" type="button" class="quiet">返回群岛选择</button>
+  </dialog>
+  <dialog id="crafting" class="panel">
+    <h2>随身制作</h2>
+    <div id="recipes"></div>
+    <button id="close-crafting" type="button" class="quiet">回到群岛</button>
+  </dialog>
+  <dialog id="online" class="panel">
+    <h2>联机探索</h2>
+    <form id="online-form">
+      <label for="call-sign">航行代号</label>
+      <input id="call-sign" required maxlength="12" autocomplete="nickname">
+      <button type="submit">进入公共群岛</button>
+    </form>
+    <p id="online-status" role="status"></p>
+    <button id="close-online" type="button" class="quiet">返回</button>
+  </dialog>
+  <dialog id="chat" class="panel">
+    <h2>群岛频道</h2>
+    <ol id="chat-log" aria-label="聊天消息"></ol>
+    <form id="chat-form"><input id="chat-input" aria-label="消息" maxlength="160" required autocomplete="off"><button>发送</button></form>
+    <button id="close-chat" type="button" class="quiet">回到群岛</button>
+  </dialog>
+  <script src="./play.mjs" type="module"></script>
+</body>
+</html>

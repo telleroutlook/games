@@ -1,0 +1,86 @@
+:root {
+  --safe-l: max(.4rem, env(safe-area-inset-left));
+  --safe-r: max(.4rem, env(safe-area-inset-right));
+  --safe-t: max(.5rem, env(safe-area-inset-top));
+  --safe-b: max(.5rem, env(safe-area-inset-bottom));
+}
+#field-lite { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.status { top: var(--safe-t); left: var(--safe-l); right: var(--safe-r); }
+.status-actions { display: flex; gap: .2rem; pointer-events: auto; }
+.status-actions button { min-width: 44px; padding-inline: .35rem; }
+#objective { text-align: center; }
+.equipment { bottom: var(--safe-b); width: max-content; max-width: calc(100% - var(--safe-l) - var(--safe-r)); }
+#belt button { min-width: 0; }
+.keys { white-space: normal; }
+#prompt { width: max-content; max-width: calc(100% - var(--safe-l) - var(--safe-r)); white-space: normal; text-align: center; }
+.panel {
+  max-height: calc(var(--visible-height, 100dvh) - max(1rem, env(safe-area-inset-top) + env(safe-area-inset-bottom)));
+  width: min(32rem, calc(100% - var(--safe-l) - var(--safe-r)));
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+body[data-keyboard-open] .panel { position: fixed; inset: var(--visible-top, 0px) 0 auto; margin: .5rem auto; }
+#quality { margin-inline: .5rem 0; }
+#quality-status:not(:empty) { font-size: .86rem; margin: .35rem 0 .7rem; }
+.panel > #resume, .panel > #leave { margin-top: .75rem; }
+#chat-log { max-height: min(14rem, 32dvh); }
+#chat-input, #call-sign, #quality, #map-choice { font-size: max(16px, 1rem); }
+
+body[data-input=touch] #touch {
+  position: absolute;
+  inset: auto var(--safe-r) calc(var(--safe-b) + 4.8rem) var(--safe-l);
+  display: flex;
+  justify-content: space-between;
+  align-items: end;
+}
+.touch-pad, .touch-actions { display: grid; grid-template-columns: repeat(3, 44px); gap: .18rem; }
+.touch-pad button, .touch-actions button {
+  min-width: 44px; min-height: 44px; padding: 0; font-size: .78rem;
+  touch-action: none; user-select: none; -webkit-user-select: none;
+}
+.touch-pad button:first-child { grid-column: 2; }
+.touch-pad button:nth-child(2) { grid-column: 1; }
+body[data-input=touch] #belt { gap: 0; }
+body[data-input=touch] #belt button { width: clamp(40px, 14vw, 54px); height: 44px; }
+body[data-input=touch] #message { top: calc(var(--safe-t) + 3.7rem); bottom: auto; padding: .5rem .66rem; }
+body[data-input=touch] #prompt { top: calc(50% + 2.9rem); }
+body[data-input=touch] .keys { display: none; }
+
+@media (max-width: 25rem) {
+  .status { gap: .28rem; }
+  .status-left { min-width: 0; }
+  .status-left, #objective { padding: .35rem .45rem; font-size: .8rem; }
+  #wind { font-size: .73rem; }
+  .status-actions button { font-size: .76rem; }
+}
+
+@media (orientation: landscape) and (max-height: 36rem) {
+  .lobby { align-items: start; padding: max(2.55rem, env(safe-area-inset-top)) max(1.2rem, var(--safe-r)) var(--safe-b) max(1.2rem, var(--safe-l)); }
+  .old-game { position: absolute; top: var(--safe-t); left: max(1.2rem, var(--safe-l)); }
+  .title-block { display: grid; width: min(41rem, 100%); grid-template-columns: minmax(8rem, 1fr) minmax(12rem, 1.25fr); column-gap: 1.35rem; }
+  .title-block h1 { grid-area: 2 / 1 / 5 / 2; font-size: clamp(3rem, 9vw, 4.8rem); }
+  .title-block .wind-mark { grid-area: 1 / 1; }
+  .title-block .intro { grid-area: 5 / 1 / 9 / 2; font-size: .86rem; margin: .6rem 0; }
+  .title-block label, .title-block select, #map-description, .lobby-actions, #lobby-status { grid-column: 2; }
+  .title-block label { grid-row: 2; }
+  .title-block select { grid-row: 3; }
+  #map-description { grid-row: 4; }
+  .lobby-actions { grid-row: 5; }
+  #lobby-status { grid-row: 6; }
+  body[data-input=touch] #message { width: min(31rem, 61vw); }
+  body[data-input=touch] #prompt { top: calc(50% + 1.65rem); }
+  body[data-input=touch] #aim { top: calc(50% + .65rem); }
+  body[data-input=touch] #mining { top: calc(50% + 1.45rem); }
+}
+
+@media (orientation: landscape) and (max-height: 36rem) and (min-width: 38rem) {
+  body[data-input=touch] #touch { bottom: var(--safe-b); }
+  body[data-input=touch] .equipment { max-width: calc(100% - var(--safe-l) - var(--safe-r) - 17.9rem); }
+  body[data-input=touch] #belt button { width: 44px; }
+}
+
+@media (orientation: landscape) and (max-height: 26rem) {
+  .panel { padding: .8rem; }
+  .panel h2 { font-size: 1.5rem; }
+  .panel p { margin-bottom: .6rem; }
+}

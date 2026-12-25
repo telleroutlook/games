@@ -1,0 +1,88 @@
+:root {
+  color-scheme: dark;
+  --ice: #eaf5ec;
+  --mist: #adc0b7;
+  --line: #69817b;
+  --dark: #142827;
+  --amber: #ffd595;
+  font: 500 15px/1.5 system-ui, sans-serif;
+}
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; color: var(--ice); background: var(--dark); overflow: hidden; }
+#field { position: fixed; inset: 0; display: block; width: 100%; height: 100%; outline: 0; touch-action: none; }
+button, select, input { font: inherit; border: 1px solid var(--line); border-radius: 4px; }
+button, select, input { background: #172d2cf2; color: var(--ice); }
+button, select { cursor: pointer; min-height: 44px; padding: 0.5rem 0.85rem; }
+button:not(:disabled):hover { border-color: var(--amber); }
+button:disabled { opacity: .55; cursor: default; }
+:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
+input { min-width: 0; min-height: 44px; padding: 0.5rem; }
+.lobby { position: fixed; inset: 0; display: grid; align-items: center; overflow: auto; padding: 4.5rem clamp(1.25rem, 7vw, 8rem) 1.5rem; background: linear-gradient(90deg,#0d2223fc,#0f2728da 30%,#0f27284d 60%,transparent 85%); }
+.old-game { position: fixed; top: 1.3rem; left: clamp(1.25rem, 7vw, 8rem); font-size: 0.84rem; color: var(--mist); text-underline-offset: 0.25rem; }
+.title-block { width: min(100%, 22rem); }
+.wind-mark { display: flex; gap: .24rem; margin: 0 0 .9rem; }
+.wind-mark i { display: inline-block; width: .45rem; height: .45rem; background: #94d9c7; transform: rotate(45deg); }
+.wind-mark i:nth-child(2) { opacity: .7; }
+.wind-mark i:nth-child(3) { opacity: .4; }
+h1 { margin: 0; font-family: "Songti SC", "Noto Serif SC", STSong, serif; color: #f0f2dc; font-size: clamp(3.9rem, 11vw, 8rem); line-height: .98; letter-spacing: .04em; font-weight: 900; }
+.intro { color: var(--ice); margin: 1.2rem 0 1.55rem; line-height: 1.75; font-size: clamp(.95rem, 2vw, 1.1rem); }
+.title-block label, #online-form label { display: block; font-size: .82rem; color: var(--mist); margin-bottom: .28rem; }
+.title-block select { width: 100%; }
+#map-description { color: var(--mist); font-size: .87rem; margin: .5rem 0 1rem; min-height: 2.6em; }
+.lobby-actions { display: flex; gap: .55rem; }
+#start { flex: 1; background: var(--amber); border-color: var(--amber); color: #202620; display: flex; justify-content: space-between; font-weight: 750; }
+#start:hover { background: #ffe4b8; }
+#lobby-status:empty, #online-status:empty { display: none; }
+#lobby-status, #online-status { color: var(--amber); }
+#hud { inset: 0; position: fixed; pointer-events: none; text-shadow: 0 2px 4px #001416; }
+.status { position: absolute; top: max(1rem, env(safe-area-inset-top)); left: 1rem; right: 1rem; display: flex; justify-content: space-between; gap: .45rem; align-items: start; }
+.status-left, #objective, #item, #prompt:not(:empty) { background: #142927e8; border: 1px solid #a4bfab63; border-radius: 4px; padding: .45rem .65rem; }
+.status-left { display: grid; min-width: min(10rem, 34vw); }
+#wind { color: var(--mist); font-size: .82rem; }
+#objective { color: var(--amber); }
+#menu, #belt button, .touch-actions button, .touch-pad button { pointer-events: auto; }
+.touch-actions button[aria-pressed=true] { border-color: var(--amber); color: var(--amber); }
+#crosshair { position: absolute; left: 50%; top: 50%; width: 14px; height: 14px; transform: translate(-50%, -50%); }
+#crosshair::before, #crosshair::after { content: ""; position: absolute; background: #fcf8d7; box-shadow: 0 0 3px #132529; }
+#crosshair::before { inset: 6px 0; }
+#crosshair::after { inset: 0 6px; }
+#aim, #mining, #prompt { position: absolute; left: 50%; transform: translateX(-50%); margin: 0; white-space: nowrap; }
+#aim { top: calc(50% + 1.05rem); font-size: .83rem; }
+#mining { top: calc(50% + 2.7rem); width: 96px; height: 6px; accent-color: var(--amber); }
+#prompt { top: 62%; }
+#message { position: absolute; bottom: 8.4rem; left: 50%; width: min(34rem, calc(100% - 2rem)); transform: translateX(-50%); background: #162b2af2; border: 1px solid #9bb9a9; border-radius: 5px; padding: .85rem 1rem; text-wrap: pretty; }
+#message:empty, #item:empty { display: none; }
+.equipment { position: absolute; left: 50%; bottom: max(.6rem,env(safe-area-inset-bottom)); transform: translateX(-50%); }
+.equipment-status { display: flex; justify-content: space-between; align-items: center; }
+#hearts { font-size: 1.12rem; letter-spacing: .13em; color: #ffab82; }
+#item { font-size: .77rem; padding: .14rem .45rem; }
+#belt { display: flex; gap: .22rem; margin-top: .3rem; }
+#belt button { position: relative; background: #142927ec; display: grid; place-items: center; width: clamp(37px, 11vw, 54px); height: clamp(38px, 11vw, 52px); min-height: 0; padding: 0; }
+#belt button[aria-pressed=true] { border-color: var(--amber); box-shadow: inset 0 0 0 1px var(--amber); }
+.slot-number,.slot-count { position: absolute; font-size: .69rem; }
+.slot-number { top: 1px; left: 4px; color: var(--mist); }
+.slot-count { right: 4px; bottom: 1px; color: var(--ice); }
+.swatch { display: block; width: 17px; height: 17px; border: 1px solid #f8fff46b; background: var(--swatch); transform: rotate(-8deg); }
+.empty .swatch { opacity: .38; }
+.keys { margin: .3rem 0 0; font-size: .73rem; white-space: nowrap; text-align: center; }
+.panel { color: var(--ice); background: #142827; border: 1px solid var(--line); border-radius: 7px; width: min(32rem, calc(100% - 1.6rem)); padding: clamp(1.1rem, 5vw, 2.3rem); box-shadow: 0 14px 60px #091b1a90; }
+.panel::backdrop { background: #0d20229c; backdrop-filter: blur(3px); }
+.panel h2 { font-family: "Songti SC", STSong, serif; margin: 0 0 .8rem; color: var(--amber); font-size: 2rem; }
+.panel p { color: var(--mist); margin: 0 0 1rem; }
+.panel button { display: inline-block; margin: .22rem .3rem .22rem 0; }
+.quiet { color: var(--mist); }
+#recipes { display: grid; gap: .4rem; margin: 0 0 1rem; }
+#recipes button { width: 100%; margin: 0; text-align: left; }
+#online-form input { width: 100%; }
+#online-form button { margin-top: .65rem; }
+#chat-log { min-height: 3rem; max-height: 14rem; overflow: auto; padding-inline-start: 1.4rem; overflow-wrap: anywhere; }
+#chat-form { display: flex; gap: .5rem; }
+#chat-input { flex: 1; width: 0; }
+#touch { display: none; }
+
+@media (max-width: 40rem) {
+  .lobby { background: linear-gradient(90deg,#0d2223ed,#0f272899 70%,#0f272849); }
+  .status { left: .5rem; right: .5rem; }
+  #objective { font-size: .75rem; }
+}
