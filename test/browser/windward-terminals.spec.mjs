@@ -86,6 +86,7 @@ test('Canvas fallback renders a playable first-person world without WebGL or poi
 
 test('locked mouse supports overlapping buttons, held placement and middle-click picking', async ({ page }) => {
   await page.addInitScript(() => {
+    localStorage.setItem('windward-quality', 'lite');
     localStorage.setItem('windward-v1:fern-sill', JSON.stringify({
       version: 1, inventory: { turf: 10, timber: 1 },
     }));
