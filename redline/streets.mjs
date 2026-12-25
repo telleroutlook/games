@@ -1,5 +1,25 @@
 import { ALLEY_HALF, LIMIT, MAPS, ROAD_HALF, signalPhase } from './rules.mjs';
 
+// Each row lists the lots from west to east, starting with the northernmost row.
+const neighborhoods = {
+  harbor: [
+    ['industrial', 'industrial', 'park', 'residential', 'residential', 'school'],
+    ['industrial', 'commercial', 'commercial', 'school', 'park', 'church'],
+    ['commercial', 'commercial', 'commercial', 'park', 'residential', 'residential'],
+    ['residential', 'commercial', 'school', 'commercial', 'commercial', 'park'],
+    ['residential', 'commercial', 'church', 'residential', 'school', 'industrial'],
+    ['church', 'residential', 'park', 'residential', 'industrial', 'industrial'],
+  ],
+  highlands: [
+    ['industrial', 'industrial', 'residential', 'residential', 'school', 'park'],
+    ['residential', 'park', 'school', 'residential', 'church', 'commercial'],
+    ['school', 'residential', 'church', 'park', 'commercial', 'residential'],
+    ['residential', 'church', 'commercial', 'commercial', 'school', 'park'],
+    ['park', 'school', 'commercial', 'residential', 'commercial', 'industrial'],
+    ['residential', 'commercial', 'park', 'church', 'industrial', 'industrial'],
+  ],
+};
+
 function canvasTexture(THREE, width, height, paint) {
   const canvas = document.createElement('canvas');
   canvas.width = width;
@@ -99,6 +119,25 @@ export function buildCity(THREE, scene, mapId) {
   const pole = solid(night ? '#353d57' : '#4e473d');
   const lamp = glow(night ? '#ffdaa5' : '#fff5ce');
   const accents = (night ? ['#f788a1', '#62e9f6', '#ffc082'] : ['#9e423e', '#426d6d', '#d29b50']).map((c) => glow(c));
+  const plaster = (night ? ['#79758c', '#a48688', '#587a87'] : ['#e5bc93', '#cf9177', '#abd0c3']).map((color) => solid(color));
+  const brick = solid(night ? '#735365' : '#ad654d');
+  const stone = solid(night ? '#928491' : '#d5b593');
+  const steel = solid(night ? '#7089a0' : '#687b78');
+  const grass = solid(night ? '#294b46' : '#7c914f');
+  const court = solid(night ? '#426665' : '#a2644e');
+  const glass = night ? glow('#ffd297') : solid('#415d66');
+  const roseGlass = glow(night ? '#dd8dc3' : '#8d486b');
+  const cylinder = new THREE.CylinderGeometry(.5, .5, 1, 12);
+  const spike = new THREE.CylinderGeometry(0, .71, 1, 4, 1, false, Math.PI / 4);
+  const roundel = cylinder.clone().rotateX(Math.PI / 2);
+  const courtCircle = new THREE.RingGeometry(.45, .5, 24).rotateX(-Math.PI / 2);
+  const hoop = new THREE.TorusGeometry(.2, .025, 6, 16).rotateX(-Math.PI / 2);
+  const roofProfile = new THREE.Shape();
+  roofProfile.moveTo(-.5, -.5);
+  roofProfile.lineTo(.5, -.5);
+  roofProfile.lineTo(0, .5);
+  roofProfile.closePath();
+  const gable = new THREE.ExtrudeGeometry(roofProfile, { depth: 1, bevelEnabled: false }).translate(0, 0, -.5);
 
   function horizontal(material, x, y, z, width, depth) {
     add(material, x, y, z, width, .02, depth);
@@ -230,7 +269,7 @@ export function buildCity(THREE, scene, mapId) {
       emissiveMap: texture, emissiveIntensity: night ? .48 : 0, roughness: .58 }));
   }
 
-  function building(x, z, w, d, h, signature) {
+  function commercial(x, z, w, d, h) {
     const facade = pick(facades);
     add(trim, x, 1.25, z, w + .4, 2.5, d + .4);
     if (roadShadow) {
@@ -240,26 +279,166 @@ export function buildCity(THREE, scene, mapId) {
     add(facade, x, h / 2 + 1.2, z, w, h, d);
     add(roof, x, h + 1.62, z, w + .33, .85, d + .33);
     if (night) {
-      const cap = signature ? pick(accents) : roofline;
+      const cap = pick(accents);
       add(cap, x, h + 2.18, z, w + .1, .16, d + .1);
       add(roof, x, h + 2.3, z, w * .62, 1.4, d * .67);
-      if (signature) {
-        add(cap, x + w / 2 + .07, h * .57, z + d / 2, .13, h * .72, .13);
-        add(cap, x - w / 2, h * .57, z - d / 2 - .07, .13, h * .72, .13);
-        add(cap, x, 2.7, z - d / 2 - .2, w * .8, .2, .17);
-      }
+      add(cap, x + w / 2 + .07, h * .57, z + d / 2, .13, h * .72, .13);
+      add(cap, x - w / 2, h * .57, z - d / 2 - .07, .13, h * .72, .13);
+      add(cap, x, 2.7, z - d / 2 - .2, w * .8, .2, .17);
     } else {
       add(roof, x, h + 2.6, z, w, 2.8, d, Math.PI / 4, cone);
       for (const height of [2.6, h + .85]) add(roofline, x, height, z, w + .58, .24, d + .58);
     }
-    for (let side of [-1, 1]) {
+    for (const side of [-1, 1]) {
       for (let offset = -w / 2 + 1.3; offset < w / 2; offset += 2.45) {
-        add(night ? pick(accents) : pole, x + offset, 1.45, z + side * (d / 2 + .24), 1.38, 1.67, .06);
+        add(glass, x + offset, 1.45, z + side * (d / 2 + .24), 1.38, 1.67, .06);
         add(night ? trim : roof, x + offset, 2.55, z + side * (d / 2 + .64), 1.65, .19, 1.04);
       }
+      add(glass, x + side * (w / 2 + .22), 1.55, z, .08, 1.8, d * .73);
+      add(night ? pick(accents) : roof, x + side * (w / 2 + .5), 2.75, z, .95, .24, d * .8);
     }
   }
 
+  function residential(x, z, w, d) {
+    const count = w >= 40 ? 3 : w >= 22 ? 2 : 1;
+    const spacing = (w - 5) / count;
+    const width = Math.min(spacing - 1.5, 10);
+    const depth = Math.min(d * .55, 14);
+    for (let house = 0; house < count; house += 1) {
+      const center = x + (house - (count - 1) / 2) * spacing;
+      const height = between(4.5, 6.4);
+      add(pick(plaster), center, .27 + height / 2, z, width, height, depth);
+      add(roof, center, height + 1.35, z, width + .65, 2.25, depth + .65, 0, gable);
+      for (const side of [-1, 1]) {
+        const front = z + side * (depth / 2 + .04);
+        add(pole, center, 1.22, front, 1.02, 1.9, .12);
+        add(roofline, center, .38, front + side * .35, 1.5, .22, .78);
+        for (const offset of [-.27, .27]) {
+          add(glass, center + width * offset, height * .7, front, 1.05, 1.06, .11);
+          add(glass, center + side * (width / 2 + .02), height * .65, z + depth * offset, .1, 1.12, 1.32);
+        }
+      }
+      add(brick, center + width * .28, height + 1.15, z + depth * .28, .67, 2.5, .67);
+    }
+    foliage(x - w * .34, z - d * .33, between(2.5, 3.8));
+  }
+
+  function industrial(x, z, w, d) {
+    const width = w - 6;
+    const depth = d * .63;
+    const bay = width / 3;
+    add(brick, x, 2.64, z, width, 4.74, depth);
+    for (const offset of [-bay, 0, bay]) {
+      add(steel, x + offset, 5.92, z, bay + .18, 2.2, depth + .6, 0, gable);
+      for (const side of [-1, 1]) {
+        const end = z + side * (depth / 2 + .08);
+        add(steel, x + offset, 1.82, end, bay * .75, 3.04, .14);
+        for (const height of [.95, 1.36, 1.77, 2.18, 2.59]) {
+          add(trim, x + offset, height, end + side * .08, bay * .74, .06, .04);
+        }
+        add(glass, x + offset, 4.22, end, bay * .68, .63, .17);
+      }
+    }
+    for (const offset of [-.24, .24]) {
+      const stackX = x + width * offset;
+      const stackZ = z + depth * .29;
+      const height = between(10.5, 14);
+      add(brick, stackX, height / 2, stackZ, 1.36, height, 1.36, 0, cylinder);
+      add(roofline, stackX, height - 1.25, stackZ, 1.42, .53, 1.42, 0, cylinder);
+      add(trim, stackX, height, stackZ, 1.62, .32, 1.62, 0, cylinder);
+    }
+  }
+
+  function school(x, z, w, d) {
+    const width = w - 5;
+    const depth = d * .37;
+    const wing = z + d * .2;
+    add(plaster[0], x, 3.33, wing, width, 6.1, depth);
+    add(roof, x, 6.5, wing, width + .46, .38, depth + .46);
+    for (const side of [-1, 1]) {
+      for (const height of [2, 4.65]) {
+        add(glass, x, height, wing + side * (depth / 2 + .03), width - 1.4, .98, .08);
+        for (let offset = -width / 2 + 2; offset < width / 2 - .7; offset += 1.65) {
+          add(stone, x + offset, height, wing + side * (depth / 2 + .08), .14, 1.15, .1);
+        }
+      }
+    }
+    add(steel, x, 1.62, wing - depth / 2 - .11, 2.24, 2.7, .26);
+    add(roofline, x, 3.02, wing - depth / 2 - .56, 3.4, .23, 1.35);
+    const yard = z - d * .2;
+    const courtWidth = Math.min(w - 7, 19);
+    const courtDepth = d * .33;
+    add(court, x, .285, yard, courtWidth, .045, courtDepth);
+    for (const side of [-1, 1]) {
+      horizontal(line, x, .322, yard + side * (courtDepth / 2 - .2), courtWidth - .4, .09);
+      const end = x + side * (courtWidth / 2 - .2);
+      horizontal(line, end, .322, yard, .09, courtDepth - .4);
+      add(pole, end, 1.58, yard, .12, 2.6, .12);
+      add(roofline, end - side * .27, 2.82, yard, .13, .61, 1.38);
+      add(roof, end - side * .55, 2.55, yard, 1, 1, 1, 0, hoop);
+    }
+    horizontal(line, x, .322, yard, .09, courtDepth - .4);
+    add(line, x, .33, yard, 2.25, 1, 2.25, 0, courtCircle);
+  }
+
+  function church(x, z, w, d) {
+    const width = Math.min(w - 6, 12);
+    const depth = Math.min(d * .55, 21);
+    const front = z - depth / 2;
+    add(stone, x, 3.55, z, width, 6.56, depth);
+    add(roof, x, 8.28, z, width + .64, 3.3, depth + .54, 0, gable);
+    for (const side of [-1, 1]) {
+      for (const offset of [-.27, 0, .27]) {
+        add(roofline, x + side * (width / 2 + .07), 3.96, z + depth * offset, .18, 2.96, 1.37);
+        add(roseGlass, x + side * (width / 2 + .17), 3.96, z + depth * offset, .09, 2.42, .86);
+      }
+    }
+    add(stone, x, 5.69, front, 4.55, 10.84, 4.55);
+    add(roofline, x, 11.23, front, 4.84, .35, 4.84);
+    add(roof, x, 13.69, front, 4.8, 4.6, 4.8, 0, spike);
+    add(roofline, x, 16.62, front, .14, 1.42, .14);
+    add(roofline, x, 16.72, front, .91, .14, .14);
+    add(roofline, x, 16.72, front, .14, .14, .91);
+    add(trim, x, 1.74, front - 2.29, 1.72, 2.9, .16);
+    add(roofline, x, 5.83, front - 2.3, 2.2, 2.2, .17, 0, roundel);
+    add(roseGlass, x, 5.83, front - 2.42, 1.79, 1.79, .11, 0, roundel);
+    add(roofline, x, 5.83, front - 2.49, .075, 1.78, .06);
+    add(roofline, x, 5.83, front - 2.49, 1.78, .075, .06);
+    for (const side of [-1, 1]) {
+      add(pole, x + side * 2.31, 9.14, front, .12, 2.11, .91);
+    }
+  }
+
+  function park(x, z, w, d) {
+    add(grass, x, .286, z, w - 5.2, .04, d - 5.2);
+    add(curb, x, .313, z, 2.3, .028, d - .45);
+    add(curb, x, .314, z, w - .45, .03, 2.3);
+    for (const dx of [-.31, .31]) {
+      for (const dz of [-.31, .31]) foliage(x + w * dx, z + d * dz, between(3, 4.8));
+    }
+    add(stone, x, .54, z, 6.5, .47, 6.5, 0, cylinder);
+    add(water, x, .78, z, 5.83, .05, 5.83, 0, cylinder);
+    add(roofline, x, 1.19, z, .76, .83, .76, 0, cylinder);
+    add(stone, x, 1.6, z, 1.61, .24, 1.61, 0, cylinder);
+    for (const side of [-1, 1]) {
+      const bench = z + side * (d * .33);
+      add(trunk, x + 1.8, .72, bench, .55, .13, 1.62);
+      add(pole, x + 1.8, .496, bench, .37, .39, .38);
+      add(trunk, x + 2.08, .99, bench, .11, .48, 1.62);
+      add(pole, x - 1.6, 1.64, bench, .12, 2.72, .12);
+      add(lamp, x - 1.6, 3.06, bench, .32, .22, .32);
+      if (halo) add(halo, x - 1.6, .342, bench, 5.7, 1, 6.4, 0, groundPlane);
+    }
+  }
+
+  function commercialBlock(x, z, w, d) {
+    const offsets = w > 28 ? [-.24, .24] : [0];
+    for (const offset of offsets) {
+      const height = night ? between(15, 42) : between(6, 12);
+      commercial(x + w * offset, z, w * (offset === 0 ? .72 : .41), d * between(.58, .72), height);
+    }
+  }
+  const lots = { residential, industrial, school, church, park, commercial: commercialBlock };
   const centers = (axis) => axis.slice(0, -1).map((value, i) => [value + ROAD_HALF, axis[i + 1] - ROAD_HALF]);
   for (const [i, [left, right]] of centers(columns).entries()) {
     for (const [j, [bottom, top]] of centers(rows).entries()) {
@@ -274,30 +453,14 @@ export function buildCity(THREE, scene, mapId) {
           const center = x + side * (ALLEY_HALF + wing / 2);
           add(curb, center, .09, z, wing, .22, d);
           add(paving, center, .22, z, wing - .35, .1, d - .4);
-          building(center, z, wing - 2.7, d * .65, night ? between(8, 22) : between(5, 9), true);
+          commercial(center, z, wing - 2.7, d * .65, night ? between(8, 22) : between(5, 9));
           streetLamp(x + side * (ALLEY_HALF + .4), z - d * .24, -side);
         }
         continue;
       }
       add(curb, x, .09, z, w, .22, d);
       add(paving, x, .22, z, w - .4, .1, d - .4);
-      const park = !night ? (i + j) % 4 === 1 : (i + j * 2) % 7 === 0;
-      if (park) {
-        add(pick(leaf), x, .285, z, w - 7, .1, d - 10);
-        for (const dx of [-.36, .36]) for (const dz of [-.33, .33]) foliage(x + w * dx, z + d * dz, between(2.7, 4.5));
-        add(curb, x, .43, z, 7, .41, 7);
-        add(water, x, .67, z, 6.35, .11, 6.35);
-        add(roofline, x, 1.06, z, .85, .9, .85);
-      } else {
-        const split = w > 28;
-        const corners = split ? [-.24, .24] : [0];
-        for (const offset of corners) {
-          const h = night ? between(12, 34) + (i > 1 && i < 5 ? between(0, 17) : 0) : between(5.7, 12);
-          building(x + w * offset, z + (j % 2 === 0 ? -2 : 2), w * (split ? .41 : .72),
-            d * between(.60, .75), h, rng() > .59);
-        }
-        foliage(left + 2.1, top - 2.6, between(2.1, 3.2));
-      }
+      lots[neighborhoods[mapId][j][i]](x, z, w, d);
       streetLamp(left + .9, z, -1);
       streetLamp(right - .9, z, 1);
     }
