@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#11191d">
+  <meta name="description" content="城市红线，双地图开放城市驾驶与联机淘汰赛。">
+  <title>城市红线 · 3we 游戏</title>
+  <link rel="stylesheet" href="./redline.css">
+</head>
+<body>
+  <canvas id="world" aria-label="城市驾驶画面"></canvas>
+  <div class="vignette" aria-hidden="true"></div>
+
+  <main id="garage" class="garage">
+    <a class="home" href="../">‹ 3we 游戏大厅</a>
+    <div class="garage-body">
+      <p class="wordmark" aria-hidden="true">RED<span>LINE</span></p>
+      <h1>城市红线</h1>
+      <p class="intro">整座城市都是赛道。自己选路，守住 12 分。</p>
+      <fieldset class="maps">
+        <legend>选择地图</legend>
+        <label class="map harbor"><input type="radio" name="map" value="harbor" checked><span><strong>霓虹港</strong><small>雨夜 · 滨海都会</small></span></label>
+        <label class="map highlands"><input type="radio" name="map" value="highlands"><span><strong>赤岭旧城</strong><small>晴日 · 山地古城</small></span></label>
+      </fieldset>
+      <div class="actions">
+        <button id="solo" class="primary" type="button" disabled>单人驾驶 <span aria-hidden="true">↗</span></button>
+        <button id="multiplayer" type="button" disabled>联机对战 <span aria-hidden="true">↗</span></button>
+      </div>
+      <p id="load-status" class="status" role="status">正在加载城市…</p>
+    </div>
+    <div class="controls-hint"><kbd>WASD</kbd> 驾驶 <kbd>空格</kbd> 手刹 <kbd>C</kbd> 视角</div>
+  </main>
+
+  <section id="hud" class="hud" aria-label="驾驶仪表" hidden>
+    <div class="hud-top">
+      <div class="hud-card location"><strong id="district"></strong><small id="mode"></small></div>
+      <div class="hud-card points"><small>累计扣分</small><strong><span id="points">0</span><span class="denominator"> / 12</span></strong><div id="points-bar" aria-hidden="true"></div></div>
+      <button id="pause" class="utility" type="button" aria-label="菜单" title="菜单 [Esc]">☰</button>
+    </div>
+    <div id="notice" class="notice" aria-live="polite"></div>
+    <div id="next-signal" class="next-signal" hidden></div>
+    <div class="telemetry">
+      <div class="speed hud-card">
+        <div><strong id="speed">000</strong> <small>KM/H</small></div>
+        <div class="speed-band" aria-hidden="true"><div id="speed-bar"></div></div>
+        <small id="speed-limit">限速 90 KM/H</small>
+        <small id="distance"></small>
+      </div>
+      <div class="radar hud-card">
+        <canvas id="minimap" width="156" height="156" aria-label="地图与车辆位置"></canvas>
+        <button id="camera" type="button" class="utility" title="切换视角 [C]" aria-label="切换视角">视角</button>
+      </div>
+    </div>
+    <div class="touch" aria-label="触屏驾驶">
+      <div><button data-drive="left" aria-label="左转">◀</button><button data-drive="right" aria-label="右转">▶</button></div>
+      <div><button data-drive="handbrake">手刹</button><button data-drive="brake">刹车</button><button data-drive="throttle">油门</button></div>
+    </div>
+  </section>
+
+  <dialog id="join">
+    <form id="join-form">
+      <header><h2>联机对战</h2><button id="cancel-join" class="utility" type="button" aria-label="关闭">×</button></header>
+      <p>至少两人开局。被其他玩家从后方追尾立即出局，最后留在场上的玩家获胜。</p>
+      <label>车手名字<input id="driver" name="driver" maxlength="12" required autocomplete="nickname" placeholder="输入车手名字"></label>
+      <label>房间代码<input id="room" name="room" maxlength="10" autocomplete="off" autocapitalize="characters" placeholder="留空进入公开房间"></label>
+      <p id="join-status" class="status" role="status"></p>
+      <button class="primary" type="submit">加入房间 <span aria-hidden="true">↗</span></button>
+    </form>
+  </dialog>
+
+  <dialog id="panel">
+    <section>
+      <header><h2 id="panel-title"></h2></header>
+      <p id="panel-detail"></p>
+      <div class="actions">
+        <button id="again" class="primary" type="button">重新开始</button>
+        <button id="exit" type="button">回到车库</button>
+      </div>
+      <p class="panel-help"><kbd>W</kbd> 油门　<kbd>S</kbd> 刹车 / 倒车　<kbd>A</kbd> <kbd>D</kbd> 转向<br>方向键也可驾驶。<kbd>空格</kbd> 手刹　<kbd>C</kbd> 切换视角</p>
+    </section>
+  </dialog>
+  <script type="module" src="./play.mjs"></script>
+</body>
+</html>

@@ -8,6 +8,7 @@ export default defineConfig({
     entrypoint: './windward/server/worker.mjs',
     assets: { runWorkerFirst: ['/api/sandbox/*'] },
     exports: {
+      RedlineRoom: exports.durableObject({ storage: 'sqlite' }),
       WindwardRoom: exports.durableObject({ storage: 'sqlite' }),
     },
   },

@@ -2,6 +2,8 @@ import { DurableObject } from 'cloudflare:workers';
 import { WindwardWorlds, windwardJoin, windwardPath } from './room.mjs';
 import { Battle, battleInput } from '../battle.mjs';
 import { MAPS } from '../maps.mjs';
+import { redlineJoin, redlinePath } from '../../redline/room.mjs';
+export { RedlineRoom } from '../../redline/room.mjs';
 
 const sessionLength = 30 * 60_000;
 const seatLimit = 8;
@@ -12,11 +14,16 @@ const frameInterval = 200;
 export default {
   fetch(request, _env, ctx) {
     const url = new URL(request.url);
-    if (url.pathname !== windwardPath) return new Response('Not found', { status: 404 });
+    if (url.pathname !== windwardPath && url.pathname !== redlinePath) return new Response('Not found', { status: 404 });
     if (request.method !== 'GET' || request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') {
       return new Response('WebSocket required', { status: 426 });
     }
     if (request.headers.get('Origin') !== url.origin) return new Response('Forbidden', { status: 403 });
+    if (url.pathname === redlinePath) {
+      const join = redlineJoin(request);
+      if (!join) return new Response('Invalid map, name or room', { status: 400 });
+      return ctx.exports.RedlineRoom.getByName(`redline-v1:${join.map}:${join.code}`).fetch(request);
+    }
     const join = windwardJoin(request);
     if (!join) return new Response('Invalid map or name', { status: 400 });
     const room = join.mode === 'battle' ? `windward-battle-v1:${join.mapId}` : 'windward-v1';

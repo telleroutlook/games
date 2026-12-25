@@ -9,6 +9,7 @@ export default defineConfig(({ mode }) => ({
         rolldownOptions: {
           input: {
             games: 'index.html',
+            redline: 'redline/index.html',
             windward: 'windward/index.html',
           },
         },
