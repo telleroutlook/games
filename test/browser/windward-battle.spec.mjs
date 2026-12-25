@@ -20,7 +20,7 @@ test('solo battle starts offline and leaves the exploration save alone', async (
   await page.locator('#leave').click();
   expect(await page.evaluate(() => localStorage.getItem('windward-v1:fern-sill'))).toBeNull();
   await page.locator('#start').click();
-  await expect(page.locator('#belt')).toBeVisible();
+  await expect(page.locator('#belt')).toBeHidden();
   await expect(page.locator('#objective')).toContainText('信风台');
   expect(errors).toEqual([]);
 });

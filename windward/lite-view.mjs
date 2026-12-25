@@ -53,7 +53,7 @@ export function createLiteView(canvas) {
     dirty = true;
   }
 
-  function draw({ world, yaw, pitch, eye, target, ghost, progress, particles, weather, time, storm }) {
+  function draw({ world, yaw, pitch, eye, marker, particles, weather, time, storm }) {
     const width = canvas.clientWidth;
     const height = canvas.clientHeight;
     if (!width || !height) return;
@@ -67,8 +67,8 @@ export function createLiteView(canvas) {
       const dx = at[0] - eye[0], dz = at[2] - eye[2];
       return (moving || attackIn) && dx*dx + dz*dz < 14*14 && -dx*sy-dz*cy > 0;
     });
-    const pose = [yaw,pitch,...eye,weather,progress].map((n) => n.toFixed(3)).join()
-      + `:${ghost ?? ''}:${particles.length}`;
+    const pose = [yaw,pitch,...eye,weather].map((n) => n.toFixed(3)).join()
+      + `:${marker?.at ?? ''}:${marker?.color ?? ''}:${particles.length}`;
     if (!dirty && !resized && (now-lastDraw < 25
       || (!animateResidents && !particles.length && pose === previousPose && now-lastDraw < 125))) return;
     previousPose = pose;
@@ -181,8 +181,17 @@ export function createLiteView(canvas) {
       const [x,y,z] = socket;
       if (world.cells.get(key(...socket)) !== 'lamp' && Math.hypot(x-eye[0],z-eye[2]) < 8) outline(socket,'#ffdb8588');
     }
-    if (target) outline(target.at, progress ? '#ffb570' : '#fbf6cd');
-    if (ghost) outline(ghost, '#a5f7d5b3');
+    if (marker) {
+      const [x,y,z] = marker.at;
+      const corners = [[x,y,z],[x+1,y,z],[x+1,y,z+1],[x,y,z+1]];
+      const projected = clip(corners.map(camera)).map(project);
+      if (projected.length) {
+        path(projected);
+        ctx.strokeStyle = marker.color;
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+      }
+    }
   }
   return { populate, draw };
 }

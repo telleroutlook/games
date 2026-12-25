@@ -113,18 +113,14 @@ export async function createView(canvas, context, onFrame) {
   }));
   scene.add(lampLight, coreLight, beam);
   const stamp = new Object3D();
-  const selected = new LineSegments(outlines, new LineBasicMaterial({ color: '#fbf6cd' }));
-  selected.scale.setScalar(1.005);
-  const preview = new LineSegments(outlines, new LineBasicMaterial({
-    color: '#a5f7d5', transparent: true, opacity: .68, depthWrite: false,
-  }));
-  preview.scale.setScalar(1.009);
+  const groundOutline = new LineSegments(new EdgesGeometry(new PlaneGeometry(1, 1)), new LineBasicMaterial());
+  groundOutline.rotation.x = -Math.PI / 2;
   const chips = new InstancedMesh(box, new MeshBasicMaterial(), 80);
   chips.count = 0;
   chips.frustumCulled = false;
   const chipColor = new Color();
   const chipStamp = new Object3D();
-  scene.add(selected, preview, chips);
+  scene.add(groundOutline, chips);
   const socketMaterial = new LineBasicMaterial({ color: '#ffe89e', transparent: true, opacity: .62 });
   const distant = new Group();
   const distantMat = new MeshBasicMaterial({color:'#5e858b', fog:true});
@@ -320,7 +316,7 @@ export async function createView(canvas, context, onFrame) {
     }
   }
 
-  function draw({ world, yaw, pitch, eye, target, ghost, progress, particles, weather, time, storm }) {
+  function draw({ world, yaw, pitch, eye, marker, particles, weather, time, storm }) {
     const width = canvas.clientWidth;
     const height = canvas.clientHeight;
     if (!width || !height) return;
@@ -352,11 +348,12 @@ export async function createView(canvas, context, onFrame) {
     if (nearest) lampLight.position.set(nearest[0]+.5, nearest[1]+.82, nearest[2]+.5);
     coreLight.intensity = world.lit ? 14 : 0;
     beam.visible = world.lit;
-    selected.visible = Boolean(target);
-    selected.material.color.set(progress ? '#ffb570' : '#fbf6cd');
-    if (target) selected.position.set(...target.at.map((n) => n + .5));
-    preview.visible = Boolean(ghost);
-    if (ghost) preview.position.set(...ghost.map((n) => n + .5));
+    groundOutline.visible = Boolean(marker);
+    if (marker) {
+      const [x, y, z] = marker.at;
+      groundOutline.position.set(x + .5, y + .006, z + .5);
+      groundOutline.material.color.set(marker.color);
+    }
     chips.count = particles.length;
     particles.forEach((part, i) => {
       chipStamp.position.set(...part.at);

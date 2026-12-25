@@ -152,9 +152,7 @@ function setupWorld(map, saved, battleMode = false) {
   document.body.classList.toggle('battle-mode', battleMode);
   $('battle-scores').hidden = !battleMode;
   $('battle-scores').textContent = '';
-  $('belt').hidden = battleMode;
   $('resume').textContent = battleMode ? '继续对战' : '继续探索';
-  $('item').hidden = battleMode;
   document.querySelector('[data-act="dig"]').textContent = battleMode ? '攻击' : '采集';
   showControls();
   view.populate(world);
@@ -173,6 +171,9 @@ function syncHud() {
   if (!battle) $('objective').textContent = world.lit ? '信风台已亮' : `信风台 ${count} / ${world.map.sockets.length}`;
   $('hearts').textContent = '◆'.repeat(world.player.hp) + '◇'.repeat(5 - world.player.hp);
   $('hearts').setAttribute('aria-label', `生命 ${world.player.hp} / 5`);
+  const hideEquipment = Boolean(battle) || belt.every((id) => !world.inventory[id]);
+  $('belt').hidden = hideEquipment;
+  $('item').hidden = hideEquipment;
   $('item').textContent = blocks[belt[slot]].name;
   [...$('belt').children].forEach((button, i) => {
     button.classList.toggle('empty', !world.inventory[belt[i]]);
@@ -663,7 +664,10 @@ function frame(delta) {
     }
     if (elapsed > messageUntil && $('message').textContent) $('message').textContent = '';
   }
-  view.draw({ world, yaw, pitch: look, eye, target, ghost, progress, particles: feedback.particles,
+  const marker = ghost && !progress ? { at: ghost, color: '#a5f7d5' }
+    : target ? { at: [target.at[0], target.at[1] + 1, target.at[2]], color: progress ? '#ffb570' : '#fbf6cd' }
+      : null;
+  view.draw({ world, yaw, pitch: look, eye, marker, particles: feedback.particles,
     weather: breeze, storm: storm && wispAway <= elapsed, time: elapsed });
 }
 

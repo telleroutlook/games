@@ -15,6 +15,9 @@ test('a narrow touch screen can play and rotate without covering the inventory',
   try {
     const page = await context.newPage();
     await context.addInitScript(disableWebGL);
+    await context.addInitScript(() => localStorage.setItem('windward-v1:tide-eye', JSON.stringify({
+      version: 1, inventory: { timber: 1 },
+    })));
     await page.goto('/windward/');
     await page.locator('#map-choice').selectOption('tide-eye');
     await page.locator('#start').tap();
@@ -55,6 +58,8 @@ test('Canvas fallback renders a playable first-person world without WebGL or poi
   await page.goto('/windward/');
   await page.locator('#start').click();
   await expect(page.locator('#field-lite')).toBeVisible();
+  await expect(page.locator('#belt')).toBeHidden();
+  await expect(page.locator('#item')).toBeHidden();
   await expect.poll(() => page.locator('#field-lite').evaluate((canvas) => {
     const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
     return new Set(Array.from({ length: pixels.length / 64 | 0 }, (_, i) => pixels[i * 64])).size;
@@ -72,9 +77,12 @@ test('Canvas fallback renders a playable first-person world without WebGL or poi
   await expect(page.locator('#mining')).toBeVisible();
   await expect(reed).toHaveText('1');
   await page.keyboard.up('q');
+  await expect(page.locator('#item')).toBeVisible();
   await expect(page.getByRole('button', { name: '风苇' })).toHaveAttribute('aria-pressed', 'true');
   await page.keyboard.press('Control+r');
   await expect(reed).toBeEmpty();
+  await expect(page.locator('#belt')).toBeHidden();
+  await expect(page.locator('#item')).toBeHidden();
   await page.keyboard.press('e');
   await expect(page.locator('#crafting')).toBeVisible();
   await page.locator('#close-crafting').click();
@@ -143,7 +151,7 @@ test('a standard gamepad can enter a map, interact and pause', async ({ page }) 
   await expect(page.locator('#aim')).toHaveText('风苇');
   const reed = page.getByRole('button', { name: '风苇' });
   await press(7, expect(reed.locator('.slot-count')).toHaveText('1'));
-  await press(6, expect(reed.locator('.slot-count')).toBeEmpty());
+  await press(6, expect(page.locator('#belt')).toBeHidden());
   await press(9, expect(page.locator('#pause')).toBeVisible());
   await expect(page.locator('#pause-help')).toContainText('摇杆');
 });
@@ -191,7 +199,7 @@ test('lifting a second contact does not interrupt a held touch mining action', a
     await input.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await expect(reed).toHaveAttribute('aria-pressed', 'true');
     await page.locator('[data-act=place]').tap();
-    await expect(reed.locator('.slot-count')).toBeEmpty();
+    await expect(page.locator('#belt')).toBeHidden();
   } finally {
     await context.close();
   }
