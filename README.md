@@ -66,3 +66,13 @@ GitHub Actions 在测试通过后部署 `main` 到 Cloudflare Workers。Vite 同
 ## 许可
 
 游戏代码采用 [MIT 许可](LICENSE)。Threedog 和 Three.js 通过 npm 安装，各自附有许可文件。
+
+两款游戏的菜单都有「音效」开关，分别保存设置。音效素材随游戏加载，采用 [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)。
+
+| 游戏 | 游戏内素材 | 来源 |
+| --- | --- | --- |
+| 逆风群岛 | 草地、木板、石地脚步，采集、放置和受击 | Kenney [Impact Sounds](https://kenney.nl/assets/impact-sounds)。原文件 `footstep_grass_000`、`footstep_wood_002`、`footstep_concrete_001`、`impactSoft_medium_002`、`impactPlank_medium_002`、`impactMining_000`、`impactGlass_light_001`、`impactPunch_medium_000`。 |
+| 逆风群岛 | 制作、信风台启动 | Kenney [RPG Audio](https://kenney.nl/assets/rpg-audio) 的 `metalClick` 和 [Interface Sounds](https://kenney.nl/assets/interface-sounds) 的 `bong_001`。 |
+| 逆风群岛 | 循环风声 | ERR0 的 [Rolling Wind - looping](https://freesound.org/people/ERR0/sounds/210220/)，截取并交叉淡化。 |
+| 城市红线 | 碰撞、扣分和联机轮次提示 | Kenney [Impact Sounds](https://kenney.nl/assets/impact-sounds) 的 `impactMetal_heavy_000` 和 [Interface Sounds](https://kenney.nl/assets/interface-sounds) 的 `error_003`、`confirmation_002`。 |
+| 城市红线 | 引擎、打滑 | seth-m 的 [car idle](https://freesound.org/people/seth-m/sounds/269771/) 和 loganzsound 的 [tire_skid_01](https://freesound.org/people/loganzsound/sounds/774264/)。引擎素材经高通滤波和交叉淡化。 |

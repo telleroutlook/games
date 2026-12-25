@@ -1,3 +1,4 @@
+import { createGameAudio } from '../shared/game-audio.mjs';
 import * as THREE from 'three/webgpu';
 import { createEngine } from 'threedog';
 import { createCar } from './coupe.mjs';
@@ -10,6 +11,8 @@ import {
 
 const el = (id) => document.getElementById(id);
 const canvas = el('world');
+const audio = createGameAudio(import.meta.glob('./audio/*.{mp3,wav}', { eager: true, query: '?url&no-inline', import: 'default' }),
+  el('mute'), '3we-redline-muted');
 const garage = el('garage');
 const hud = el('hud');
 const tryAgain = el('again');
@@ -31,6 +34,7 @@ let engine, renderer, city, mapId = 'harbor', map = MAPS.harbor;
 let mode = 'garage', viewIndex = 0, phase = 'waiting', socket, sessionId, roomLabel;
 let driver, preview, traffic = [], elapsed = 0, lastMini = 0;
 let onlineState, receivedAt = 0, networkClock, noticeAt = 0, lastEvent = 0, resetCamera = true;
+let wasSkidding = false;
 let panelKind = '', padView = false, padMenu = false;
 
 function clearInputs() {
@@ -98,6 +102,8 @@ function clearCars() {
 }
 
 function enter(nextMode) {
+  audio.stopLoops();
+  wasSkidding = false;
   clearInputs();
   clearCars();
   closePanel();
@@ -137,7 +143,10 @@ function showPanel(kind, title, detail, action, disabled = false) {
   el('panel-detail').textContent = detail;
   tryAgain.textContent = action;
   tryAgain.disabled = disabled;
-  if (!panel.open) panel.showModal();
+  if (!panel.open) {
+    audio.stopLoops();
+    panel.showModal();
+  }
 }
 
 function closePanel() {
@@ -216,6 +225,9 @@ function startOnline(event) {
         driver = null;
         lastEvent = 0;
       }
+      if (state.phase !== phase && (state.phase === 'running' || phase === 'running')) {
+        audio.play('round', .42, state.phase === 'running' ? 1 : .8);
+      }
       onlineState = state;
       receivedAt = performance.now();
       phase = state.phase;
@@ -259,6 +271,8 @@ function refreshHud(car, now) {
   const event = car?.event;
   if (event && event.id !== lastEvent) {
     lastEvent = event.id;
+    const collision = event.kind === 'crash' || event.kind === 'rear';
+    audio.play(collision ? 'crash' : 'penalty', collision ? .66 : .39);
     noticeAt = now + 2600;
     el('notice').textContent = `${event.reason} · 扣 ${event.added} 分`;
   } else if (now >= noticeAt && el('notice').textContent) {
@@ -423,6 +437,14 @@ function frame(delta) {
       driver.distance = snapshot.distance;
     }
   }
+  const driving = local && !local.out && !panel.open && !document.hidden
+    && (mode === 'solo' || (mode === 'online' && phase === 'running'));
+  const speed = Math.abs(local?.speed ?? 0);
+  const load = local?.speed < 0 ? input.brake : input.throttle;
+  audio.loop('engine', driving ? .22 + speed * .004 + load * .17 : 0, .85 + speed * .045 + load * .25);
+  const skidding = driving && speed > 8 && (input.handbrake || (input.brake > .8 && Math.abs(input.steer) > .45));
+  if (skidding && !wasSkidding) audio.play('skid', .47);
+  wasSkidding = skidding;
   drawVehicles(local ? [local, ...drawn] : drawn, local, dt, input);
   drawCamera(local ?? preview, dt);
   city.logic.update(elapsed, now / 1000, engine.camera);

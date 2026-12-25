@@ -1,6 +1,8 @@
 import { expect, test } from '@playwright/test';
 
 test('game hub launches the Threedog WebGL game', async ({ page }) => {
+  test.slow(Boolean(process.env.CI), 'Software WebGL can take longer to render in CI');
+  await page.setViewportSize({ width: 960, height: 540 });
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.goto('/');

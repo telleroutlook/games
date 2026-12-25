@@ -50,12 +50,13 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CF_SEND_TELEMETRY: "false"
-      - name: Verify public game and revision
+      - name: Verify public games and revision
         run: |
           for attempt in $(seq 1 18); do
             revision=$(curl -fsS --max-time 10 "https://3we.org/release.txt?commit=$GITHUB_SHA" || true)
             if [ "$revision" = "$GITHUB_SHA" ]; then
               curl -fsS --max-time 10 https://3we.org/windward/ | grep '逆风群岛'
+              curl -fsS --max-time 10 https://3we.org/redline/ | grep '城市红线'
               exit 0
             fi
             sleep 5

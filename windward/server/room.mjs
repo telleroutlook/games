@@ -126,7 +126,7 @@ export class WindwardWorlds {
     if (action?.kind === 'craft') {
       if (typeof action.id === 'string' && Object.hasOwn(recipes, action.id) && craft(working, action.id)) {
         socket.serializeAttachment(session);
-        send(socket, { type: 'inventory', inventory: session.inventory });
+        send(socket, { type: 'inventory', inventory: session.inventory, crafted: action.id });
       }
       return;
     }

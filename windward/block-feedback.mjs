@@ -1,46 +1,16 @@
 import { blocks } from './engine.mjs';
 
-const tones = {
-  turf: 480, shale: 1450, timber: 760, reed: 1750, amber: 1900, plank: 850, lamp: 1250,
+const materials = {
+  turf: 'grass', reed: 'grass', shale: 'stone', timber: 'wood', plank: 'wood', amber: 'glass', lamp: 'glass',
 };
 
-export function createBlockFeedback() {
+export function createBlockFeedback(audio) {
   const particles = [];
-  let audio, noise;
-
-  function unlock() {
-    const Audio = window.AudioContext ?? window.webkitAudioContext;
-    if (!Audio) return;
-    try {
-      audio ??= new Audio();
-      if (audio.state === 'suspended') audio.resume().catch(() => {});
-    } catch {}
-  }
-
-  function sound(kind, id) {
-    if (audio?.state !== 'running') return;
-    if (!noise) {
-      noise = audio.createBuffer(1, Math.ceil(.16 * audio.sampleRate), audio.sampleRate);
-      const data = noise.getChannelData(0);
-      for (let i = 0; i < data.length; i += 1) data[i] = Math.random() * 2 - 1;
-    }
-    const now = audio.currentTime;
-    const duration = kind === 'hit' ? .05 : kind === 'place' ? .085 : .135;
-    const source = audio.createBufferSource();
-    source.buffer = noise;
-    const filter = audio.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.value = (tones[id] ?? 900) * (kind === 'place' ? .64 : 1);
-    const gain = audio.createGain();
-    gain.gain.setValueAtTime(kind === 'hit' ? .23 : .42, now);
-    gain.gain.exponentialRampToValueAtTime(.001, now + duration);
-    source.connect(filter).connect(gain).connect(audio.destination);
-    source.start(now);
-    source.stop(now + duration);
-  }
 
   function burst(kind, id, at, hit) {
-    sound(kind, id);
+    const volume = kind === 'hit' ? .18 : kind === 'break' ? .46 : .34;
+    const rate = (kind === 'place' ? .84 : 1) * (.94 + Math.random() * .12);
+    audio.play(materials[id], volume, rate);
     if (kind === 'place') return;
     const color = blocks[id].color;
     const count = kind === 'hit' ? 4 : 16;
@@ -71,5 +41,5 @@ export function createBlockFeedback() {
     }
   }
 
-  return { particles, unlock, burst, step };
+  return { particles, burst, step };
 }

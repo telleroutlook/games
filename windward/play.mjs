@@ -1,3 +1,4 @@
+import { createGameAudio } from '../shared/game-audio.mjs';
 import { MAPS } from './maps.mjs';
 import {
   belt, blocks, bridgeCell, campFloor, canCraft, canDig, canIgnite, canPlace, craft, createWorld, dig, key, litCount, place,
@@ -16,7 +17,11 @@ const primaryTouch = matchMedia('(pointer: coarse)');
 const touches = new Map();
 const digSources = new Set();
 const placeSources = new Set();
-const feedback = createBlockFeedback();
+const audio = createGameAudio(import.meta.glob('./audio/*.mp3', { eager: true, query: '?url&no-inline', import: 'default' }),
+  $('mute'), '3we-windward-muted');
+const feedback = createBlockFeedback(audio);
+const footstep = { turf: 'step-grass', timber: 'step-wood', plank: 'step-wood' };
+let stepDistance = 0;
 let input = primaryTouch.matches ? 'touch' : 'keyboard';
 let touchSneak = false;
 let padSneak = false;
@@ -138,6 +143,7 @@ function setupWorld(map, saved, battleMode = false) {
   lastPose = null;
   pendingEdits.clear();
   feedback.particles.length = 0;
+  stepDistance = 0;
   nextTerrainAction = 0;
   progress = 0;
   const stocked = belt.findIndex((id) => world.inventory[id] > 0);
@@ -209,6 +215,7 @@ function lock() {
 }
 
 function openDialog(dialog) {
+  audio.stopLoops();
   releaseInput();
   if (document.pointerLockElement === canvas) document.exitPointerLock();
   if (!dialog.open) dialog.showModal();
@@ -228,7 +235,6 @@ function play() {
   $('pause-chat').hidden = !socket;
   $('message').textContent = '';
   lock();
-  feedback.unlock();
   const tip = soloBattle ? '对准雾盗攻击。在倒计时结束前拿到 10 分。'
     : battle ? '对准玩家或雾盗攻击。先到 10 分，或倒计时结束时分数最高者获胜。'
     : input === 'touch' ? '拖动画面转向。长按「采集」可收集材料，靠近织风者可对话。'
@@ -238,6 +244,7 @@ function play() {
 }
 
 function leave() {
+  audio.stopLoops();
   if (!socket && !battle) save();
   playing = false;
   releaseInput();
@@ -284,6 +291,7 @@ function interact() {
     } else if (canIgnite(world)) {
       if (socket) transmit({ kind: 'activate' });
       else {
+        audio.play('beacon', .45);
         world.lit = true;
         changed(false);
         say('信风台重新发出信号。风灵离开了这座群岛。', 10);
@@ -301,7 +309,10 @@ function showRecipes() {
     button.disabled = !canCraft(world, id);
     button.onclick = () => {
       if (socket) transmit({ kind: 'craft', id });
-      else if (craft(world, id)) changed(false);
+      else if (craft(world, id)) {
+        audio.play('craft', .43);
+        changed(false);
+      }
       showRecipes();
     };
     return button;
@@ -371,7 +382,6 @@ function placeBlock(report = false) {
 function startPlace(source) {
   if (battle) return;
   if (!playing || modals.some((dialog) => dialog.open) || placeSources.has(source)) return;
-  feedback.unlock();
   if (!placeSources.size) nextPlace = 0;
   placeSources.add(source);
   aimAt(playerEye());
@@ -430,6 +440,7 @@ function moveWisp(dt, storm) {
   if (!storm || wispAway > elapsed) return;
   const outcome = stepWisp(world, dt);
   if (!outcome) return;
+  audio.play('hurt', .55);
   if (outcome === 'knocked-out') {
     lastPose = null;
     transmit({ kind: 'respawn' });
@@ -449,10 +460,12 @@ function reportResidentEvent(event) {
       say(`${name}准备攻击，快退开！`, 2);
       break;
     case 'hit':
+      audio.play('hurt', .55);
       say(`遭到${name}袭击。`, 3);
       syncHud();
       break;
     case 'knocked-out':
+      audio.play('hurt', .6, .8);
       lastPose = null;
       transmit({ kind: 'respawn' });
       say(`${name}把你赶回了营地。风灯附近可以躲避雾盗。`);
@@ -467,6 +480,7 @@ function attackWisp(eye, storm) {
   const range = Math.hypot(...relative);
   if (range > 3.3 || range < .01 || (target && target.near < range - .3)) return false;
   if (relative.reduce((sum, n, i) => sum + n * aim[i], 0) / range < .94) return false;
+  audio.play('hurt', .38, 1.2);
   wispHits += 1;
   world.wisp = world.wisp.map((n,i) => i === 1 ? n : n + 1.7 * relative[i] / range);
   if (wispHits >= 3) {
@@ -512,7 +526,10 @@ function receiveBattle(message) {
   text('objective', message.winners ? `${result} · 下局 ${time}` : `对战 · ${time}`);
   const scores = [...message.players].sort((a, b) => b.score - a.score);
   text('battle-scores', scores.map(({ id, name, score }) => `${id === ownId ? '你' : name} ${score} 分`).join(' · '));
+  if (message.winners && battle?.self && !battle.winners) audio.play('beacon', .32);
   for (const event of message.events) {
+    if (event.to === ownId) audio.play('hurt', .55, event.result === 'hit' ? 1 : .8);
+    else if (event.from === ownId) audio.play('hurt', .4, 1.15);
     if (event.result === 'fall' && event.to === ownId) say('落入潮雾，等待复活。', 2);
     else if (event.to === ownId) say(event.result === 'knockout' ? `被${event.attacker}击倒` : `受到${event.attacker}攻击`, 2);
     else if (event.from === ownId) say(event.result === 'knockout' ? `击倒${event.victim}` : `命中${event.victim}`, 2);
@@ -527,6 +544,7 @@ function frame(delta) {
   const active = playing && !modals.some((dialog) => dialog.open);
   if (active || !playing) elapsed += dt;
   const breeze = playing ? windCycle() : .13;
+  audio.loop('wind', active ? .13 + .35 * breeze : 0);
   const storm = !battle && breeze > .53;
   const forecast = battle ? (soloBattle ? '单人挑战' : '联机自由对战')
     : world.lit ? '信号恢复' : storm ? '风暴 · 风灵出没' : '微风';
@@ -544,6 +562,8 @@ function frame(delta) {
     const motion = { dx, dz, jump: pressed('Space') || pad.jump || (jumpUntil > elapsed && p.grounded), sneak: sneaking(),
       sprint: pressed('ControlLeft') || pressed('ControlRight') || keyboardSprint || touchSprintId !== null || pad.sprint };
     if (motion.jump && p.grounded) jumpUntil = 0;
+    const [beforeX, , beforeZ] = p.at;
+    const wasGrounded = p.grounded;
     const substeps = Math.max(1, Math.ceil(dt / .015));
     if (battle) {
       battleMotion = motion;
@@ -568,11 +588,20 @@ function frame(delta) {
         if (stepPlayer(world, dt / substeps, motion) !== 'fell') continue;
         lastPose = null;
         transmit({ kind: 'respawn' });
+        audio.play('hurt', .42, .8);
         say('跌进了潮雾，回到出发地。下次可以蹲行到桥边，防止踏空。');
         syncHud();
         break;
       }
       moveWisp(dt, storm);
+    }
+    const moved = Math.hypot(p.at[0] - beforeX, p.at[2] - beforeZ);
+    if (!p.grounded || moved > 1) stepDistance = 0;
+    else if (wasGrounded) stepDistance += moved;
+    if (p.grounded && stepDistance >= (motion.sneak ? 1.25 : 1.65)) {
+      stepDistance = 0;
+      const underfoot = world.cells.get(key(Math.floor(p.at[0]), Math.floor(p.at[1] - .05), Math.floor(p.at[2])));
+      audio.play(footstep[underfoot] ?? 'step-stone', motion.sneak ? .22 : .4, .9 + Math.random() * .2);
     }
   }
   if (active) eyeHeight += ((sneaking() ? 1.34 : 1.59) - eyeHeight) * (1 - Math.exp(-22 * dt));
@@ -703,11 +732,13 @@ function connect(name, battleMode) {
             feedback.burst(message.id ? 'place' : 'break', message.id ?? oldId, message.spot.split(',').map(Number));
           }
         }
+        if (message.lit && !world.lit) audio.play('beacon', .45);
         world.lit = message.lit;
         view.populate(world);
         syncHud();
         break;
       case 'inventory': {
+        if (message.crafted) audio.play('craft', .43);
         const first = belt.find((id) => message.inventory[id] > 0);
         const wasEmpty = belt.every((id) => !world.inventory[id]);
         world.inventory = message.inventory;
@@ -755,7 +786,6 @@ function turn(dx, dy) {
 
 function startDig(source) {
   if (!playing || modals.some((dialog) => dialog.open)) return;
-  feedback.unlock();
   if (battle) {
     if (world.player.hp && !battle.winners) attackQueued = true;
     return;

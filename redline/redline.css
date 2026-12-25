@@ -101,6 +101,7 @@ dialog label { display: grid; gap: .28rem; font-size: .85rem; margin-top: .7rem 
 dialog input { width: 100%; padding: .6rem; background: #10191d; color: var(--text); border: 1px solid var(--line); border-radius: 2px }
 dialog form > button { width: 100% }
 #room { text-transform: uppercase }
+#mute { grid-column: 1 / -1 }
 .panel-help { font-size: .78rem; margin-bottom: 0 }
 @media (pointer: coarse) {
   .touch { display: flex; justify-content: space-between; position: absolute; left: .6rem; right: .6rem; bottom: max(.6rem, env(safe-area-inset-bottom)); gap: .35rem }
