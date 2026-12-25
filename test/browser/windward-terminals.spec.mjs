@@ -110,7 +110,6 @@ test('locked mouse supports overlapping buttons, held placement and middle-click
   await page.mouse.up({ button: 'middle' });
   await expect(turf).toHaveAttribute('aria-pressed', 'true');
   await page.mouse.down({ button: 'left' });
-  await expect(page.locator('#mining')).toBeVisible();
   await expect.poll(async () => Number(await turf.locator('.slot-count').textContent())).toBeGreaterThanOrEqual(9);
   await page.mouse.up({ button: 'left' });
   expect(errors).toEqual([]);

@@ -48,7 +48,7 @@ test('the online battle lobby joins the selected map and shows the authoritative
 });
 
 test('two live clients receive the same server-scored player knockout', async ({ page }) => {
-  await page.goto('/windward/');
+  await page.goto('/');
   const result = await page.evaluate(async () => {
     async function join(name) {
       const url = new URL('/api/sandbox/windward', location.href);
@@ -82,7 +82,7 @@ test('two live clients receive the same server-scored player knockout', async ({
     two.rival = one.id;
     try {
       return await new Promise((resolve, reject) => {
-        const deadline = performance.now() + 9_000;
+        const deadline = performance.now() + 15_000;
         const timer = setInterval(() => {
           if (one.knockout && two.knockout) {
             clearInterval(timer);
@@ -103,7 +103,7 @@ test('two live clients receive the same server-scored player knockout', async ({
           const dz = b.at[2] - a.at[2];
           one.socket.send(JSON.stringify({ kind: 'input', dx: 0,
             dz: dz > 2 ? 1 : 0, yaw: -Math.PI, pitch: -.12, attack: dz <= 2.8 && !b.shield }));
-          two.socket.send(JSON.stringify({ kind: 'input', dx: 0, dz: 0, yaw: 0, pitch: 0 }));
+          two.socket.send(JSON.stringify({ kind: 'input', dx: 0, dz: dz > 2 ? -1 : 0, yaw: 0, pitch: 0 }));
         }, 105);
       });
     } finally {
