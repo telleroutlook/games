@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test';
 test('game hub launches the Threedog WebGL game', async ({ page }) => {
   test.slow(Boolean(process.env.CI), 'Software WebGL can take longer to render in CI');
   await page.setViewportSize({ width: 960, height: 540 });
+  await page.addInitScript(() => { HTMLElement.prototype.requestPointerLock = undefined; });
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.goto('/');
@@ -10,9 +11,10 @@ test('game hub launches the Threedog WebGL game', async ({ page }) => {
   await page.locator('#start').click();
   await expect(page.locator('#field-lite')).toBeHidden();
   await expect(page.locator('#field')).toBeVisible();
-  await expect(page.locator('#map-name')).not.toBeEmpty();
-  await page.keyboard.press('f');
-  await expect(page.locator('#message')).toContainText('松鸢');
+  await expect(page.locator('#hud')).toBeVisible();
+  await expect(page.locator('#objective')).toHaveText('信风台 0 / 3');
+  await page.locator('#menu').click();
+  await expect(page.locator('#pause')).toBeVisible();
   expect(errors).toEqual([]);
 });
 
