@@ -68,6 +68,11 @@ h1 { margin: 0; font-family: "Songti SC", "Noto Serif SC", STSong, serif; color:
 .equipment { position: absolute; left: 50%; bottom: max(.6rem,env(safe-area-inset-bottom)); transform: translateX(-50%); }
 .equipment-status { display: flex; justify-content: space-between; align-items: center; }
 #hearts { font-size: 1.12rem; letter-spacing: .13em; color: #ffab82; }
+#battle-scores { margin: .3rem 0; text-align: center; overflow-wrap: anywhere; }
+.battle-mode .equipment { width: max-content; max-width: min(42rem, 58vw); padding: .35rem .65rem; background: #142927e8; border-radius: 4px; }
+.battle-mode .equipment-status { justify-content: center; }
+.battle-mode .touch-actions :is([data-act="place"], [data-act="talk"], [data-act="craft"]) { display: none; }
+#solo-battle { margin-bottom: .8rem; }
 #item { font-size: .77rem; padding: .14rem .45rem; }
 #belt { display: flex; gap: .22rem; margin-top: .3rem; }
 #belt button { position: relative; background: #142927ec; display: grid; place-items: center; width: clamp(37px, 11vw, 54px); height: clamp(38px, 11vw, 52px); min-height: 0; padding: 0; }

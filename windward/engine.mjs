@@ -288,7 +288,7 @@ function alertGuard(world, npc) {
     && !nearLamp(world, player, 4);
 }
 
-function guardStrike(world, npc, dt) {
+function guardStrike(world, npc, dt, onGuardHit) {
   const player = world.player;
   npc.cooldown = Math.max(0, npc.cooldown - dt);
   const distance = separation(npc.at, player.at);
@@ -303,6 +303,7 @@ function guardStrike(world, npc, dt) {
     npc.attackIn = Math.max(0, npc.attackIn - dt);
     if (npc.attackIn) return null;
     npc.cooldown = 1.7;
+    if (onGuardHit) return onGuardHit(npc, player);
     if (player.hurt) return null;
     player.hurt = 1.4;
     player.hp -= 1;
@@ -315,11 +316,14 @@ function guardStrike(world, npc, dt) {
   return 'windup';
 }
 
-export function stepResidents(world, dt, eye, aim) {
-  const player = world.player.at;
-  const approaching = nearestResident(world, eye, 10, aim);
+export function stepResidents(scene, dt, eye, aim, { choosePlayer, onGuardHit } = {}) {
+  const approaching = choosePlayer ? null : nearestResident(scene, eye, 10, aim);
   let event;
-  for (const npc of world.npcs) {
+  for (const npc of scene.npcs) {
+    if (npc.hp === 0) continue;
+    const selected = choosePlayer?.(npc);
+    const world = choosePlayer ? { ...scene, player: selected ?? { at: [0, -100, 0] } } : scene;
+    const player = world.player.at;
     npc.moving = false;
     const current = cellCenter(npc.at);
     if (!walkable(world.cells, current) || collides(world.cells, npc.at)) {
@@ -340,7 +344,7 @@ export function stepResidents(world, dt, eye, aim) {
       const alert = alertGuard(world, npc);
       if (alert && !npc.alert && !event) event = { kind: 'warning', npc };
       npc.alert = alert;
-      const kind = guardStrike(world, npc, dt);
+      const kind = guardStrike(world, npc, dt, onGuardHit);
       if (kind === 'knocked-out') return { kind, npc };
       if (kind === 'hit' || (kind && !event)) event = { kind, npc };
     }

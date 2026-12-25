@@ -11,8 +11,9 @@ export function windwardJoin(request) {
   if (url.pathname !== path) return null;
   const mapId = url.searchParams.get('map');
   const name = url.searchParams.get('name')?.trim();
-  return maps.has(mapId) && name && /^[\p{L}\p{N} _-]{1,12}$/u.test(name)
-    ? { mapId, name, game: 'windward' } : null;
+  const mode = url.searchParams.get('mode') ?? 'explore';
+  return maps.has(mapId) && ['explore', 'battle'].includes(mode) && name && /^[\p{L}\p{N} _-]{1,12}$/u.test(name)
+    ? { mapId, name, mode } : null;
 }
 
 export const windwardPath = path;

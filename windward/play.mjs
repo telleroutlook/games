@@ -6,6 +6,8 @@ import {
 import { createLiteView } from './lite-view.mjs';
 import { createGamepad } from './gamepad.mjs';
 import { createBlockFeedback } from './block-feedback.mjs';
+import { aimedCombatant, Battle, battleMap } from './battle.mjs';
+import { combatRules } from './combat.mjs';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('field');
@@ -54,6 +56,8 @@ let wispHits = 0;
 let wispAway = 0;
 let drag = null;
 let pendingPause = false;
+let battle, soloBattle, battleDialog = false, attackQueued = false, jumped = false;
+let battleMotion = { dx: 0, dz: 0 };
 
 const hints = {
   keyboard: 'WASD 移动 · 左键挖掘 · 右键放置 · 滚轮换物品',
@@ -73,8 +77,13 @@ function setInput(value) {
     document.exitPointerLock();
   }
   document.body.dataset.input = value;
-  text('controls-hint', hints[value]);
-  text('pause-help', help[value]);
+  showControls();
+}
+
+function showControls() {
+  const attackKey = { keyboard: '左键或 Q', touch: '攻击', gamepad: 'RT' }[input];
+  text('controls-hint', battle ? `${attackKey} · 对准目标攻击` : hints[input]);
+  text('pause-help', battle ? `${attackKey}攻击。移动、转向、跳跃和蹲行操作与探索相同。` : help[input]);
 }
 
 function pressed(code) {
@@ -110,7 +119,12 @@ function say(text, duration = 6) {
   messageUntil = elapsed + duration;
 }
 
-function setupWorld(map, saved) {
+function setupWorld(map, saved, battleMode = false) {
+  battle = battleMode ? { winners: null, players: [], remaining: combatRules.roundMs } : null;
+  soloBattle = null;
+  attackQueued = false;
+  jumped = false;
+  battleMotion = { dx: 0, dz: 0 };
   world = createWorld(map, saved);
   world.peers = new Map();
   yaw = map.yaw;
@@ -129,6 +143,14 @@ function setupWorld(map, saved) {
   const stocked = belt.findIndex((id) => world.inventory[id] > 0);
   slot = world.inventory.timber || stocked < 0 ? 2 : stocked;
   $('map-name').textContent = map.name;
+  document.body.classList.toggle('battle-mode', battleMode);
+  $('battle-scores').hidden = !battleMode;
+  $('battle-scores').textContent = '';
+  $('belt').hidden = battleMode;
+  $('resume').textContent = battleMode ? '继续对战' : '继续探索';
+  $('item').hidden = battleMode;
+  document.querySelector('[data-act="dig"]').textContent = battleMode ? '攻击' : '采集';
+  showControls();
   view.populate(world);
   syncHud();
 }
@@ -142,7 +164,7 @@ function previewMap() {
 
 function syncHud() {
   const count = litCount(world);
-  $('objective').textContent = world.lit ? '信风台已亮' : `信风台 ${count} / ${world.map.sockets.length}`;
+  if (!battle) $('objective').textContent = world.lit ? '信风台已亮' : `信风台 ${count} / ${world.map.sockets.length}`;
   $('hearts').textContent = '◆'.repeat(world.player.hp) + '◇'.repeat(5 - world.player.hp);
   $('hearts').setAttribute('aria-label', `生命 ${world.player.hp} / 5`);
   $('item').textContent = blocks[belt[slot]].name;
@@ -163,6 +185,9 @@ function releaseInput() {
   lastKeyboardForward = -Infinity;
   keyboardSprint = false;
   jumpUntil = 0;
+  attackQueued = false;
+  jumped = false;
+  battleMotion = { dx: 0, dz: 0 };
   document.querySelector('[data-act=sneak]').setAttribute('aria-pressed', 'false');
   digSources.clear();
   placeSources.clear();
@@ -204,14 +229,16 @@ function play() {
   $('message').textContent = '';
   lock();
   feedback.unlock();
-  const tip = input === 'touch' ? '拖动画面转向。长按「采集」可收集材料，靠近织风者可对话。'
+  const tip = soloBattle ? '对准雾盗攻击。在倒计时结束前拿到 10 分。'
+    : battle ? '对准玩家或雾盗攻击。先到 10 分，或倒计时结束时分数最高者获胜。'
+    : input === 'touch' ? '拖动画面转向。长按「采集」可收集材料，靠近织风者可对话。'
     : socket && input === 'keyboard' ? '点击画面锁定鼠标，也可以拖动转向。找织风者问路，或先采木。'
     : '找织风者问路，或先采集附近的云杉木。';
   say(tip, 4);
 }
 
 function leave() {
-  if (!socket) save();
+  if (!socket && !battle) save();
   playing = false;
   releaseInput();
   if (document.pointerLockElement === canvas) document.exitPointerLock();
@@ -245,6 +272,7 @@ function interaction(eye) {
 }
 
 function interact() {
+  if (battle) return;
   const { npc, core } = interaction(playerEye());
   if (npc) {
     const { name, lines } = npc.profile;
@@ -282,6 +310,7 @@ function showRecipes() {
 }
 
 function openCrafting() {
+  if (battle) return;
   showRecipes();
   openDialog($('crafting'));
 }
@@ -294,6 +323,7 @@ function changed(rebuild = true) {
 
 function aimAt(eye) {
   aim = [-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)];
+  if (battle) return;
   target = trace(world.cells, eye, aim);
   const id = belt[slot];
   const face = target?.face;
@@ -339,6 +369,7 @@ function placeBlock(report = false) {
 }
 
 function startPlace(source) {
+  if (battle) return;
   if (!playing || modals.some((dialog) => dialog.open) || placeSources.has(source)) return;
   feedback.unlock();
   if (!placeSources.size) nextPlace = 0;
@@ -348,6 +379,7 @@ function startPlace(source) {
 }
 
 function pickBlock() {
+  if (battle) return;
   aimAt(playerEye());
   const id = target?.id;
   if (id && world.inventory[id]) select(belt.indexOf(id));
@@ -446,6 +478,48 @@ function attackWisp(eye, storm) {
   return true;
 }
 
+function battleControls() {
+  const active = playing && !document.hidden && !modals.some((dialog) => dialog.open);
+  const motion = active ? battleMotion : { dx: 0, dz: 0 };
+  const action = { ...motion, jump: active && (motion.jump || jumped),
+    kind: 'input', yaw, pitch, attack: active && attackQueued };
+  if (active) {
+    attackQueued = false;
+    jumped = false;
+  }
+  return action;
+}
+
+function receiveBattle(message) {
+  const self = message.players.find(({ id }) => id === ownId);
+  if (!self) return;
+  const player = world.player;
+  const reset = self.spawn !== player.spawn || self.hp === 0 || player.hp === 0 || message.winners
+    || distance(player.at, self.at) > .33;
+  if (reset) Object.assign(player, { at: [...self.at], vy: self.vy, grounded: self.grounded, spawn: self.spawn });
+  if (player.hp !== self.hp) {
+    player.hp = self.hp;
+    syncHud();
+  }
+  world.peers = new Map(message.players.filter((other) => other !== self && other.hp)
+    .map((other) => [other.id, other]));
+  message.npcs.forEach((npc, i) => Object.assign(world.npcs[i], npc));
+  const seconds = Math.ceil(message.remaining / 1000);
+  const time = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+  const winner = message.winners?.length === 1 ? message.winners[0] : null;
+  const result = soloBattle ? (winner ? '挑战成功' : '挑战失败')
+    : winner ? (winner.id === ownId ? '你获胜' : `${winner.name}获胜`) : '平局';
+  text('objective', message.winners ? `${result} · 下局 ${time}` : `对战 · ${time}`);
+  const scores = [...message.players].sort((a, b) => b.score - a.score);
+  text('battle-scores', scores.map(({ id, name, score }) => `${id === ownId ? '你' : name} ${score} 分`).join(' · '));
+  for (const event of message.events) {
+    if (event.result === 'fall' && event.to === ownId) say('落入潮雾，等待复活。', 2);
+    else if (event.to === ownId) say(event.result === 'knockout' ? `被${event.attacker}击倒` : `受到${event.attacker}攻击`, 2);
+    else if (event.from === ownId) say(event.result === 'knockout' ? `击倒${event.victim}` : `命中${event.victim}`, 2);
+  }
+  battle = { ...message, self };
+}
+
 function frame(delta) {
   const dt = Math.min(.12, Math.max(0, delta));
   if (!world || document.hidden) return;
@@ -453,8 +527,9 @@ function frame(delta) {
   const active = playing && !modals.some((dialog) => dialog.open);
   if (active || !playing) elapsed += dt;
   const breeze = playing ? windCycle() : .13;
-  const storm = breeze > .53;
-  const forecast = world.lit ? '信号恢复' : storm ? '风暴 · 风灵出没' : '微风';
+  const storm = !battle && breeze > .53;
+  const forecast = battle ? (soloBattle ? '单人挑战' : '联机自由对战')
+    : world.lit ? '信号恢复' : storm ? '风暴 · 风灵出没' : '微风';
   text('wind', socket && playing ? `${forecast} · ${world.peers.size + 1} 人` : forecast);
   const p = world.player;
   if (active) {
@@ -470,16 +545,35 @@ function frame(delta) {
       sprint: pressed('ControlLeft') || pressed('ControlRight') || keyboardSprint || touchSprintId !== null || pad.sprint };
     if (motion.jump && p.grounded) jumpUntil = 0;
     const substeps = Math.max(1, Math.ceil(dt / .015));
-    for (let k = 0; k < substeps; k += 1) {
-      if (stepPlayer(world, dt / substeps, motion) === 'fell') {
+    if (battle) {
+      battleMotion = motion;
+      jumped ||= motion.jump;
+      if (soloBattle) {
+        const now = elapsed * 1000;
+        soloBattle.input(ownId, battleControls(), now);
+        soloBattle.step(now);
+        receiveBattle(soloBattle.snapshot(now));
+        const self = battle.self;
+        Object.assign(p, { at: [...self.at], vy: self.vy, grounded: self.grounded });
+      } else if (p.hp && !battle.winners && p.at[1] >= .5) {
+        for (let k = 0; k < substeps; k += 1) {
+          const before = { ...p, at: [...p.at] };
+          if (stepPlayer(world, dt / substeps, motion) !== 'fell') continue;
+          Object.assign(p, before);
+          break;
+        }
+      }
+    } else {
+      for (let k = 0; k < substeps; k += 1) {
+        if (stepPlayer(world, dt / substeps, motion) !== 'fell') continue;
         lastPose = null;
         transmit({ kind: 'respawn' });
         say('跌进了潮雾，回到出发地。下次可以蹲行到桥边，防止踏空。');
         syncHud();
         break;
       }
+      moveWisp(dt, storm);
     }
-    moveWisp(dt, storm);
   }
   if (active) eyeHeight += ((sneaking() ? 1.34 : 1.59) - eyeHeight) * (1 - Math.exp(-22 * dt));
   let eye = playerEye();
@@ -489,7 +583,7 @@ function frame(delta) {
       world.map.spawn[2] + 3.5 * Math.cos(yaw)];
     look = -.32;
   }
-  if (active) {
+  if (active && !battle) {
     aimAt(eye);
     updateMining(dt, eye);
     if (placeSources.size) placeBlock();
@@ -507,7 +601,16 @@ function frame(delta) {
     progress = 0;
     mined = '';
   }
-  if (playing) {
+  if (playing && battle) {
+    aimAt(eye);
+    const victim = active && p.hp && !battle.winners
+      ? aimedCombatant(world, eye, aim, [...world.peers.values(), ...world.npcs]) : null;
+    text('aim', victim ? `${victim.name ?? victim.profile.name} · ${victim.hp} 生命` : '');
+    text('prompt', !p.hp ? `复活 · ${Math.ceil((battle.self?.respawn ?? 0) / 1000)} 秒`
+      : battle.self?.shield ? '复活保护' : '');
+    $('mining').hidden = true;
+    if (elapsed > messageUntil && $('message').textContent) $('message').textContent = '';
+  } else if (playing) {
     const { npc, core } = active ? interaction(eye) : {};
     if (active && elapsed > messageUntil) {
       const greeter = nearestResident(world, eye, 3.6, aim);
@@ -549,12 +652,13 @@ function appendChat(name, text) {
   if (!$('chat').open) say(row.textContent);
 }
 
-function connect(name) {
+function connect(name, battleMode) {
   if (socket || !view) return;
   const url = new URL('/api/sandbox/windward', location.href);
   url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
   url.searchParams.set('map', mapChoice().id);
   url.searchParams.set('name', name);
+  if (battleMode) url.searchParams.set('mode', 'battle');
   const ws = new WebSocket(url);
   socket = ws;
   $('online-status').textContent = '正在接入…';
@@ -563,9 +667,10 @@ function connect(name) {
     const message = JSON.parse(data);
     switch (message.type) {
       case 'welcome':
-        setupWorld(mapChoice(), { version: 1, edits: message.edits, inventory: message.inventory, lit: message.lit });
+        setupWorld(message.battle ? battleMap(mapChoice()) : mapChoice(),
+          { version: 1, edits: message.edits, inventory: message.inventory, lit: message.lit }, message.battle === true);
         ownId = message.id;
-        for (const peer of message.peers) world.peers.set(peer.id, peer);
+        for (const peer of message.peers ?? []) world.peers.set(peer.id, peer);
         $('online').close();
         play();
         sessionTimer = setTimeout(() => {
@@ -573,6 +678,10 @@ function connect(name) {
           leave();
         }, message.sessionMs);
         clearInterval(positionTimer);
+        if (message.battle) {
+          positionTimer = setInterval(() => transmit(battleControls()), 100);
+          break;
+        }
         positionTimer = setInterval(() => {
           if (!playing || document.hidden || modals.some((dialog) => dialog.open)) return;
           const at = world.player.at.map((n) => Number(n.toFixed(2)));
@@ -580,6 +689,9 @@ function connect(name) {
           lastPose = at;
           transmit({ kind: 'pose', at, yaw: Math.round(yaw * 100) / 100 });
         }, 820);
+        break;
+      case 'battle':
+        if (battle) receiveBattle(message);
         break;
       case 'terrain':
         if (message.spot) {
@@ -644,6 +756,10 @@ function turn(dx, dy) {
 function startDig(source) {
   if (!playing || modals.some((dialog) => dialog.open)) return;
   feedback.unlock();
+  if (battle) {
+    if (world.player.hp && !battle.winners) attackQueued = true;
+    return;
+  }
   const eye = playerEye();
   aimAt(eye);
   if (attackWisp(eye, windCycle() > .53)) return;
@@ -691,9 +807,31 @@ $('start').onclick = () => {
     play();
   }
 };
-$('join-online').onclick = () => openDialog($('online'));
+function openOnlineDialog(battleMode) {
+  battleDialog = battleMode;
+  $('online-title').textContent = battleMode ? '群岛对战' : '联机探索';
+  $('online-submit').textContent = battleMode ? '加入联机对战' : '进入公共群岛';
+  $('battle-rules').hidden = !battleMode;
+  $('solo-battle').hidden = !battleMode;
+  $('online-status').textContent = '';
+  openDialog($('online'));
+}
+
+$('join-online').onclick = () => openOnlineDialog(false);
+$('open-battle').onclick = () => openOnlineDialog(true);
+$('solo-battle').onclick = () => {
+  if (socket) return;
+  const map = mapChoice();
+  setupWorld(battleMap(map), null, true);
+  soloBattle = new Battle(map, { solo: true });
+  ownId = 'solo';
+  soloBattle.join(ownId, '你', 0);
+  receiveBattle(soloBattle.snapshot(0));
+  $('online').close();
+  play();
+};
 $('close-online').onclick = () => { if (!playing && socket) { socket.close(); socket = null; } $('online').close(); };
-$('online-form').onsubmit = (event) => { event.preventDefault(); connect($('call-sign').value.trim()); };
+$('online-form').onsubmit = (event) => { event.preventDefault(); connect($('call-sign').value.trim(), battleDialog); };
 $('menu').onclick = () => openDialog($('pause'));
 $('open-chat').onclick = () => { if (playing && socket) openDialog($('chat')); };
 $('pause-chat').onclick = () => {
@@ -989,7 +1127,7 @@ try {
   const chosen = localStorage.getItem('windward-quality');
   if (['auto','high','low','lite'].includes(chosen)) $('quality').value = chosen;
 } catch {}
-const entryButtons = [$('start'), $('join-online')];
+const entryButtons = [$('start'), $('join-online'), $('open-battle')];
 entryButtons.forEach((button) => { button.disabled = true; });
 applyGraphics().then(() => {
   previewMap();

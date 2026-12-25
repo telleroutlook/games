@@ -23,6 +23,7 @@
       <div class="lobby-actions">
         <button id="start" type="button">踏上群岛 <span aria-hidden="true">↗</span></button>
         <button id="join-online" type="button">联机</button>
+        <button id="open-battle" type="button">对战</button>
       </div>
       <p id="lobby-status" role="status"></p>
     </div>
@@ -44,6 +45,7 @@
     <div id="message" role="status"></div>
     <div class="equipment">
       <div class="equipment-status"><span id="hearts" aria-label="生命"></span><span id="item"></span></div>
+      <p id="battle-scores" hidden></p>
       <div id="belt" aria-label="快捷栏"></div>
       <p class="keys" id="controls-hint">WASD 移动 · E 制作 · F 交互 · Esc 暂停</p>
     </div>
@@ -83,11 +85,13 @@
     <button id="close-crafting" type="button" class="quiet">回到群岛</button>
   </dialog>
   <dialog id="online" class="panel">
-    <h2>联机探索</h2>
+    <h2 id="online-title">联机探索</h2>
+    <p id="battle-rules" hidden>你有 5 点生命。击倒雾盗得 1 分，击倒玩家得 2 分。单人须在 3 分钟内拿到 10 分。联机先到 10 分获胜，或在时间结束时比较分数。</p>
+    <button id="solo-battle" type="button" hidden>单人挑战</button>
     <form id="online-form">
       <label for="call-sign">航行代号</label>
       <input id="call-sign" required maxlength="12" autocomplete="nickname">
-      <button type="submit">进入公共群岛</button>
+      <button id="online-submit" type="submit">进入公共群岛</button>
     </form>
     <p id="online-status" role="status"></p>
     <button id="close-online" type="button" class="quiet">返回</button>
