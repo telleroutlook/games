@@ -11,6 +11,7 @@ import {
 
 const el = (id) => document.getElementById(id);
 const canvas = el('world');
+for (const label of document.querySelectorAll('[data-point-limit]')) label.textContent = POINT_LIMIT;
 const audio = createGameAudio(import.meta.glob('./audio/*.{mp3,wav}', { eager: true, query: '?url&no-inline', import: 'default' }),
   el('mute'), '3we-redline-muted');
 const garage = el('garage');
@@ -179,7 +180,7 @@ function showOnlinePanel(state, player) {
     : finished ? '本轮结束' : '本轮已经开始';
   const detail = finished ? (champion ? `${champion.name} 赢得本轮。至少两位车手就绪后开下一局。`
     : '本轮平局。至少两位车手就绪后开下一局。')
-    : player.car?.out ? `${player.car.event?.reason ?? '扣满 12 分'}。可以提前准备下一轮。` : '可以提前准备下一轮。';
+    : player.car?.out ? `${player.car.event?.reason ?? `扣满 ${POINT_LIMIT} 分`}。可以提前准备下一轮。` : '可以提前准备下一轮。';
   showPanel('round', title, detail, player.ready ? '已就绪' : '重新开始', player.ready);
 }
 
@@ -399,9 +400,9 @@ function stepSolo(dt) {
   if (mode !== 'solo' || panel.open || document.hidden) return;
   elapsed += dt;
   stepDriver(driver, readControls(), map, elapsed, dt);
-  stepTraffic(traffic, map, elapsed, dt);
+  stepTraffic(traffic, map, elapsed, dt, driver);
   resolveContacts([driver], traffic, elapsed);
-  if (driver.out) showPanel('solo-out', '你已出局', `${driver.event.reason}，本局已扣满 12 分。`, '重新开始');
+  if (driver.out) showPanel('solo-out', '你已出局', `${driver.event.reason}，本局已扣满 ${POINT_LIMIT} 分。`, '重新开始');
 }
 
 function frame(delta) {

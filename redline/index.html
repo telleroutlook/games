@@ -17,7 +17,7 @@
     <div class="garage-body">
       <p class="wordmark" aria-hidden="true">RED<span>LINE</span></p>
       <h1>城市红线</h1>
-      <p class="intro">整座城市都是赛道。自己选路，守住 12 分。</p>
+      <p class="intro">整座城市都是赛道。自己选路，守住 <span data-point-limit>30</span> 分。</p>
       <fieldset class="maps">
         <legend>选择地图</legend>
         <label class="map harbor"><input type="radio" name="map" value="harbor" checked><span><strong>霓虹港</strong><small>雨夜 · 滨海都会</small></span></label>
@@ -35,7 +35,7 @@
   <section id="hud" class="hud" aria-label="驾驶仪表" hidden>
     <div class="hud-top">
       <div class="hud-card location"><strong id="district"></strong><small id="mode"></small></div>
-      <div class="hud-card points"><small>累计扣分</small><strong><span id="points">0</span><span class="denominator"> / 12</span></strong><div id="points-bar" aria-hidden="true"></div></div>
+      <div class="hud-card points"><small>累计扣分</small><strong><span id="points">0</span><span class="denominator"> / <span data-point-limit>30</span></span></strong><div id="points-bar" aria-hidden="true"></div></div>
       <button id="pause" class="utility" type="button" aria-label="菜单" title="菜单 [Esc]">☰</button>
     </div>
     <div id="notice" class="notice" aria-live="polite"></div>

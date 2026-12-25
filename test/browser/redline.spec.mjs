@@ -10,6 +10,7 @@ test('select either city and drive with the keyboard', async ({ page }) => {
   await page.getByRole('radio', { name: /赤岭旧城/ }).check();
   await page.getByRole('button', { name: '单人驾驶' }).click();
   await expect(page.locator('#district')).toHaveText('赤岭旧城');
+  await expect(page.locator('.denominator')).toHaveText('/ 30');
   await page.keyboard.down('ArrowUp');
   try {
     await expect(page.locator('#speed')).not.toHaveText('000');

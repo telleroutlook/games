@@ -9,14 +9,14 @@ export const MAPS = {
     z: [-144, -112, -64, -16, 48, 96, 144], spawn: [-16, -41],
     alleys: [[8, -64, -16], [-40, -16, 48], [56, 48, 96], [112, -112, -64]] },
 };
-export const POINT_LIMIT = 12;
+export const POINT_LIMIT = 30;
 export const SPEED_LIMIT = 90;
 export const STEP = 1 / 60;
 export const IDLE = Object.freeze({ throttle: 0, brake: 0, steer: 0, handbrake: false });
 
 const penalties = {
   crash: [3, '碰撞事故'], red: [3, '闯红灯'], speeding: [2, '持续超速'],
-  wrongWay: [2, '逆向行驶'], rear: [12, '遭到后方追尾'],
+  wrongWay: [2, '逆向行驶'], rear: [POINT_LIMIT, '遭到后方追尾'],
 };
 const clamped = (value, min, max) => Math.min(max, Math.max(min, value));
 
@@ -141,10 +141,11 @@ function projections(car, other) {
   const perpendicular = Math.abs(Math.sin(angle));
   const forward = sine * x + cosine * z;
   const side = cosine * x - sine * z;
+  const forwardLimit = HALF_LENGTH * (1 + parallel) + HALF_WIDTH * perpendicular;
+  const sideLimit = HALF_WIDTH * (1 + parallel) + HALF_LENGTH * perpendicular;
   return {
-    forward, side,
-    overlaps: Math.abs(forward) < HALF_LENGTH * (1 + parallel) + HALF_WIDTH * perpendicular
-      && Math.abs(side) < HALF_WIDTH * (1 + parallel) + HALF_LENGTH * perpendicular,
+    forward, side, forwardLimit, sideLimit,
+    overlaps: Math.abs(forward) < forwardLimit && Math.abs(side) < sideLimit,
   };
 }
 
@@ -190,7 +191,7 @@ export function createTraffic(map) {
   return traffic;
 }
 
-export function stepTraffic(traffic, map, seconds, dt = STEP) {
+export function stepTraffic(traffic, map, seconds, dt = STEP, leadDriver) {
   for (const car of traffic) {
     const ns = car.axis === 'ns';
     const along = ns ? 'z' : 'x';
@@ -201,7 +202,16 @@ export function stepTraffic(traffic, map, seconds, dt = STEP) {
     const distance = (upcoming - car[along]) * car.direction;
     const phase = ns ? signalPhase(seconds, car.center, upcoming) : signalPhase(seconds, upcoming, car.center);
     car.speed = distance >= ROAD_HALF + 1.8 && distance <= ROAD_HALF + 3.3 && phase !== car.axis ? 0 : 8.5;
-    car[along] += car.speed * car.direction * dt;
+    let travel = car.speed * dt;
+    if (leadDriver && !leadDriver.out && leadDriver.speed >= 0 && Math.cos(leadDriver.yaw - car.yaw) > .7) {
+      const { forward, side: offset, forwardLimit, sideLimit } = projections(car, leadDriver);
+      if (forward > 1.65 && Math.abs(offset) < sideLimit) {
+        // Keep the bumpers apart even when the driver stops abruptly between ticks.
+        travel = Math.min(travel, forward - forwardLimit - .12);
+        car.speed = Math.max(0, travel / dt);
+      }
+    }
+    car[along] += travel * car.direction;
     if (Math.abs(car[along]) > LIMIT - 4) {
       // Turn around at the quiet end of the avenue.
       car[along] = Math.sign(car[along]) * (LIMIT - 4);
