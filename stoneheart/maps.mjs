@@ -228,9 +228,9 @@ function generateAsh(seed) {
 
 // ---- 目标链 ----
 const springGoals = [
-  { id: 'dig', text: '初辟岩窟', desc: '开凿 12 格新的地面', hint: '按住鼠标（或手指）在岩层上拖动即可开凿。', check: (s) => s.stats.dug >= 12, progress: (s) => `${Math.min(12, s.stats.dug)} / 12`, reward: { stone: 6 } },
-  { id: 'lamp', text: '琥珀引路', desc: '放置 1 盏琥珀灯', hint: '在下方选择「琥珀灯」，再点击已开凿的地面放置（1 石料 + 1 琥珀）。', check: (s) => s.stats.lamps >= 1, progress: (s) => `${Math.min(1, s.stats.lamps)} / 1`, reward: { amber: 1 } },
-  { id: 'beds', text: '安眠之所', desc: '建造 2 张床', hint: '居民疲惫时会找床睡觉。选择「床」放置（5 石料）。', check: (s) => s.stats.beds >= 2, progress: (s) => `${Math.min(2, s.stats.beds)} / 2`, reward: { stone: 6 } },
+  { id: 'dig', text: '初辟岩窟', desc: '开凿 12 格新的地面', hint: '点「开凿」，从洞边的灰色岩壁向外拖动。居民开凿的格子也计入进度。', check: (s) => s.stats.dug >= 12, progress: (s) => `${Math.min(12, s.stats.dug)} / 12`, reward: { stone: 6 } },
+  { id: 'lamp', text: '琥珀引路', desc: '放置 1 盏琥珀灯', hint: '点底部「建造」→ 第一项「琥珀灯」→ 洞内深色空地。每盏消耗 1 石料和 1 琥珀。', check: (s) => s.stats.lamps >= 1, progress: (s) => `${Math.min(1, s.stats.lamps)} / 1`, reward: { amber: 1 } },
+  { id: 'beds', text: '安眠之所', desc: '建造 2 张床', hint: '点「建造」→「床」，再分别点两格空地。每张床消耗 5 石料。', check: (s) => s.stats.beds >= 2, progress: (s) => `${Math.min(2, s.stats.beds)} / 2`, reward: { stone: 6 } },
   { id: 'harvest', text: '第一茬岩麦', desc: '建成农田并收获一次成熟的岩麦', hint: '农田建在已开凿的地面上。先种三块旱田，再引水提速。', check: (s) => s.stats.harvests >= 1, progress: (s) => `${Math.min(1, s.stats.harvests)} / 1`, reward: { grain: 4 } },
   { id: 'irrigate', text: '引泉灌田', desc: '让一块农田的湿度达到 60（被水灌溉）', hint: '凿开引水渠让涌泉的水流过农田旁，或筑坝蓄起水池。', check: (s) => anyFarmMoist(s, 60), progress: (s) => `最高湿度 ${Math.round(bestFarmMoist(s))} / 60`, reward: { stone: 8 } },
   { id: 'dam', text: '筑坝蓄水', desc: '建成水坝，且坝后蓄起水深 ≥ 5 的水池', hint: '水坝挡水、居民可翻越。在通道处筑坝把水拦住。', check: (s) => anyDamPond(s, 5), progress: (s) => `坝后水深 ${bestDamPond(s).toFixed(1)} / 5`, reward: { stone: 8 } },
@@ -239,9 +239,9 @@ const springGoals = [
 ];
 
 const ashGoals = [
-  { id: 'dig', text: '初辟岩窟', desc: '开凿 12 格新的地面', hint: '按住鼠标（或手指）在岩层上拖动即可开凿。', check: (s) => s.stats.dug >= 12, progress: (s) => `${Math.min(12, s.stats.dug)} / 12`, reward: { stone: 6 } },
-  { id: 'lamp', text: '琥珀引路', desc: '放置 1 盏琥珀灯', hint: '在下方选择「琥珀灯」，再点击已开凿的地面放置（1 石料 + 1 琥珀）。', check: (s) => s.stats.lamps >= 1, progress: (s) => `${Math.min(1, s.stats.lamps)} / 1`, reward: { amber: 1 } },
-  { id: 'beds', text: '安眠之所', desc: '建造 2 张床', hint: '居民疲惫时会找床睡觉。选择「床」放置（5 石料）。', check: (s) => s.stats.beds >= 2, progress: (s) => `${Math.min(2, s.stats.beds)} / 2`, reward: { stone: 6 } },
+  { id: 'dig', text: '初辟岩窟', desc: '开凿 12 格新的地面', hint: '点「开凿」，从洞边的灰色岩壁向外拖动。居民开凿的格子也计入进度。', check: (s) => s.stats.dug >= 12, progress: (s) => `${Math.min(12, s.stats.dug)} / 12`, reward: { stone: 6 } },
+  { id: 'lamp', text: '琥珀引路', desc: '放置 1 盏琥珀灯', hint: '点底部「建造」→ 第一项「琥珀灯」→ 洞内深色空地。每盏消耗 1 石料和 1 琥珀。', check: (s) => s.stats.lamps >= 1, progress: (s) => `${Math.min(1, s.stats.lamps)} / 1`, reward: { amber: 1 } },
+  { id: 'beds', text: '安眠之所', desc: '建造 2 张床', hint: '点「建造」→「床」，再分别点两格空地。每张床消耗 5 石料。', check: (s) => s.stats.beds >= 2, progress: (s) => `${Math.min(2, s.stats.beds)} / 2`, reward: { stone: 6 } },
   { id: 'deep', text: '深入灰脊', desc: '开凿到第 36 行深的辉岩带', hint: '深层岩石更硬、石料更多，但塌方风险也更高。', check: (s) => s.stats.deepest >= 36, progress: (s) => `最深 ${Math.min(36, s.stats.deepest)} / 36`, reward: { stone: 8 } },
   { id: 'harvest', text: '第一茬岩麦', desc: '建成农田并收获一次成熟的岩麦', hint: '灰脊缺水：找到渗水点（小水眼），凿渠引水。', check: (s) => s.stats.harvests >= 1, progress: (s) => `${Math.min(1, s.stats.harvests)} / 1`, reward: { grain: 4 } },
   { id: 'ores', text: '避祸矿工', desc: '累计开采 10 格矿脉', hint: '瓦斯囊（冒泡的岩层）凿穿会爆燃——看到斑点先绕开，或算好退路。', check: (s) => s.stats.oresMined >= 10, progress: (s) => `${Math.min(10, s.stats.oresMined)} / 10`, reward: { iron: 3 } },

@@ -151,3 +151,40 @@ test('攻门读档后实时兼并，属地不能独立宣战，主村可恢复�
   await page.click('#confirmOk');
   await expect(panel).toContainText('停战到期');
 });
+
+for (const [id,width,height] of [['spring',390,820],['ash',844,390],['spring',1280,820]]) {
+  test('开局引导可直接点灯、摆床并收起恢复 '+id+' '+width,async({browser})=>{
+    const page=await browser.newPage({viewport:{width,height},hasTouch:width!==1280});
+    try {
+      await page.goto('/stoneheart/');
+      await page.click(`[data-map="${id}"][data-act=new]`);
+      await page.click('[data-speed="4"]');
+      const action=page.locator('#guideAction');
+      await expect(action).toHaveText('选择琥珀灯');
+      await page.click('#goalClose');
+      await expect(page.locator('#guideMark')).toBeHidden();
+      await page.click('#guideResume');
+      await action.click();
+      await expect(page.locator('.build-btn.on')).toContainText('琥珀灯');
+      const place=async()=>{
+        const mark=page.locator('#guideMark');
+        await expect(mark).toBeVisible();
+        const box=await mark.boundingBox();
+        const x=box.x+box.width/2,y=box.y+box.height/2;
+        expect(await page.evaluate(([x,y])=>document.elementFromPoint(x,y).id,[x,y])).toBe('field');
+        if(width===1280) await page.mouse.click(x,y);
+        else await page.touchscreen.tap(x,y);
+      };
+      await place();
+      await expect(action).toHaveText('选择床');
+      await action.click();
+      await place();
+      await expect(page.locator('#goalDesc')).toContainText('1 / 2');
+      await place();
+      await page.click('#btnSave');
+      const stats=await page.evaluate(id=>JSON.parse(localStorage.getItem('stoneheart:v1:'+id)).stats,id);
+      expect(stats.lamps).toBe(1);
+      expect(stats.beds).toBe(2);
+    } finally { await page.close(); }
+  });
+}

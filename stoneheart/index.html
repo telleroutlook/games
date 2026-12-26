@@ -62,10 +62,13 @@
     <div id="stage">
       <canvas id="field" aria-label="矿洞地图"></canvas>
       <div id="goalToast" hidden>
-        <div class="gt-head"><b id="goalTitle"></b><button id="goalClose" aria-label="关闭">×</button></div>
+        <div class="gt-head"><b id="goalTitle"></b><button id="goalClose" aria-label="收起目标">×</button></div>
         <div id="goalDesc"></div>
-        <div id="goalHint"></div>
+        <div id="goalHint" aria-live="polite"></div>
+        <button id="guideAction" hidden></button>
       </div>
+      <div id="guideMark" aria-hidden="true" hidden></div>
+      <button id="guideResume" hidden>查看当前目标</button>
       <div id="zoomBox">
         <button id="btnZoomIn" aria-label="放大">＋</button>
         <button id="btnZoomOut" aria-label="缩小">－</button>

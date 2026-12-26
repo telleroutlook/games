@@ -88,6 +88,7 @@ b { font-weight: 600; }
 #zoomBox button { width: 38px; height: 38px; font-size: 18px; border-radius: 50%; background: rgba(16,24,40,.9); }
 
 #toast {
+  pointer-events: none;
   position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%);
   background: rgba(16, 24, 40, 0.95); border: 1px solid var(--line2); color: var(--ink);
   padding: 8px 16px; border-radius: 20px; box-shadow: var(--shadow); z-index: 6; font-size: 13px;
@@ -294,3 +295,30 @@ dialog p { margin: 4px 0; color: var(--muted); }
 #orders { background:#1c2b40; padding:9px; border-radius:6px; font-size:14px; }
 #frontDialog p { font-size:12px; margin:6px 0 0; }
 @media(max-width:650px) { #frontDialog button{font-size:12px;padding:6px;} #frontRoster b{width:100%;} #frontRoster button {width:100%;} }
+
+/* 新手指引。金框不截获操作，点击和拖动仍交给地图。 */
+#guideMark { position:absolute; z-index:3; pointer-events:none; box-sizing:border-box;
+  border:2px solid #ffcf65; background:#e7ac392b; box-shadow:0 0 0 2px #33240b,0 0 15px #ffbf5488;
+  color:#ffdb87; font-size:19px; font-weight:bold; line-height:1; text-align:center; }
+#guideMark:not([hidden]) { display:grid; place-items:center; }
+#guideAction { margin-top:8px; padding:7px 12px; background:#ffbf5d; color:#23180b; font-weight:700; border-color:#ffe3a2; }
+#guideResume { position:absolute; top:9px; left:10px; z-index:4; color:var(--amber); }
+#toolbar .guide-next { color:#ffdc9c; border-color:#ffc459; box-shadow:0 0 0 2px #ffbc4a44; }
+#goalHint { color:#c7d3e6; }
+.lamp-icon { display:inline-block; width:18px; height:20px; vertical-align:middle;
+  background:linear-gradient(#fff5c9 0 0) center 6px / 5px 6px,
+    linear-gradient(#ffaf29 0 0) center 4px / 12px 10px,
+    linear-gradient(#8d5925 0 0) center 2px / 16px 14px,
+    linear-gradient(#d89135 0 0) center / 5px 20px;
+  background-repeat:no-repeat; filter:drop-shadow(0 0 4px #ffa92180); }
+#guideMark .lamp-icon { transform:scale(.85); }
+@media(max-width:600px) {
+ #buildBox { max-width:100%; flex-wrap:nowrap; overflow-x:auto; padding:3px; }
+ .build-btn { flex-shrink:0; }
+ #guideAction { min-height:40px; }
+}
+@media(max-height:480px) {
+ #goalToast { max-width:47%; padding:5px 8px; right:auto; }
+ #goalDesc { display:none; }
+ #goalHint { font-size:12px; }
+}

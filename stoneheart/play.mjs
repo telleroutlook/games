@@ -1,3 +1,4 @@
+import { instruction, suggest } from './guide.mjs';
 import { renderEnvoys } from './envoy-panel.mjs';
 import { openFront, drawFront } from './front-view.mjs';
 import { diplomacy } from './relations.mjs';
@@ -130,8 +131,15 @@ function doDig(x, y, quiet) {
 }
 function doBuild(x, y) {
   const r = placeBuild(state, x, y, buildSel);
-  if (r.ok) { audio.build(); toast(`${BUILD_INFO[buildSel].name} 建成`); }
-  else { audio.deny(); toast(r.reason); }
+  if (r.ok) {
+    audio.build();
+    toast(`${BUILD_INFO[buildSel].name} 建成`);
+    updateFastHud();
+  }
+  else {
+    audio.deny();
+    toast(!goalToast.hidden && !mark.hidden ? r.reason+'，试试金框位置' : r.reason);
+  }
   return r;
 }
 function doRemove(x, y) {
@@ -149,6 +157,8 @@ function newGame(id, mode) {
 }
 function afterStateChange() {
   renderer.setMap(state);
+  buildSel=BUILD.LAMP;
+  setTool('dig');
   lastEventId = state.nextEventId - 1;
   lastAutoT = state.time.t;
   shownGoalIndex = -1;
@@ -249,7 +259,7 @@ function updateFastHud() {
       if (g && !g.done) {
         goalTitle.textContent = `目标 ${gi + 1}/${state.goals.length}：${g.def.text}`;
         goalDesc.textContent = g.def.desc;
-        goalHint.textContent = '提示：' + g.def.hint;
+        goalHint.textContent = g.def.hint;
         goalToast.hidden = false;
       } else {
         goalToast.hidden = true;
@@ -258,7 +268,72 @@ function updateFastHud() {
   } else {
     goalToast.hidden = true;
   }
+  refreshGuide();
 }
+
+const lampIcon='<i class="lamp-icon" aria-hidden="true"></i>';
+const guideAction=$('guideAction'), mark=$('guideMark');
+function guideText(text){
+  if(goalHint.textContent!==text) goalHint.textContent=text;
+}
+function refreshGuide(){
+  const goal=state.mode==='goal' && state.goals[state.goalIndex]?.def;
+  $('guideResume').hidden=!goal || !goalToast.hidden;
+  const step=goal && !goalToast.hidden && instruction(state);
+  const selected=step && (step.dig ? tool==='dig' : tool==='build' && buildSel===step.build);
+  const ready=selected && !step.missing?.length;
+  const toolBtn=document.querySelector('[data-tool="build"]');
+  toolBtn.classList.toggle('guide-next',!!step?.build && tool!=='build');
+  for(const btn of buildBox.children)
+    btn.classList.toggle('guide-next',step?.build===Number(btn.dataset.build) && !selected);
+  mark.hidden=true;
+  if(!step) guideAction.hidden=true;
+  if(!goal || goalToast.hidden) return;
+  if(goal.check(state)){
+    guideText(speed?'已完成，正在更新目标。':'已完成。点击顶部 1× 继续。');
+    return;
+  }
+  if(!step){
+    if(goal.id==='harvest') guideText('岩麦成熟后由居民自动收割。可用 4× 加速，或在「居民」中指定农作。');
+    else if(goal.id==='workshop' && state.stats.workshop) guideText('工坊已建好。打开「锻造」选择一件工具，在手机上先点右上角 ☰。');
+    else guideText(goal.hint);
+    return;
+  }
+  if(ready) guideAction.hidden=true;
+  const target=ready && suggest(state,renderer,$('stage'),goalToast,step.dig);
+  const icon=step.build===BUILD.LAMP?lampIcon+' ':'';
+  const action=selected?'定位建议位置':step.dig?'选择开凿':icon+'选择'+step.name;
+  if(guideAction.dataset.action!==action){guideAction.innerHTML=action;guideAction.dataset.action=action;}
+  guideAction.hidden=!!target || !!step.missing?.length;
+  if(step.dig) {
+    goalDesc.textContent='开凿 12 格 · '+goal.progress(state);
+    guideText(target?'从金框岩壁向外拖动。居民也会帮忙开凿。':goal.hint);
+  } else {
+    const extra=goal.id==='beds'?' · '+goal.progress(state):goal.id==='harvest'?' · 已种 '+state.stats.farms+' 块':'';
+    goalDesc.textContent=goal.desc+extra;
+    if(step.missing.length) guideText('还缺 '+step.missing.join('、')+'。先用「开凿」采集岩石或对应矿脉。');
+    else if(!selected) guideText('点下方按钮，或点底部「建造」→「'+step.name+'」。需 '+step.cost+'。');
+    else if(!target) guideText('已选'+step.name+'。请移到洞内空地，或先开凿更多地面。');
+    else guideText('已选'+step.name+'，点金框放置，也可点其他深色空地。');
+  }
+  if(target) {
+    mark.hidden=false;
+    Object.assign(mark.style,{left:target.left+'px',top:target.top+'px',width:target.size+'px',height:target.size+'px'});
+    const symbol=step.dig?'⛏':step.build===BUILD.LAMP?lampIcon:'+';
+    if(mark.dataset.symbol!==symbol){mark.innerHTML=symbol;mark.dataset.symbol=symbol;}
+  }
+}
+guideAction.onclick=()=>{
+  const step=instruction(state);
+  if(!step) return;
+  if(step.build) {buildSel=step.build;renderBuildBox();}
+  setTool(step.dig?'dig':'build');
+  if(step.build) buildBox.querySelector('[data-build="'+step.build+'"]')?.scrollIntoView({block:'nearest',inline:'nearest'});
+  renderer.cam.zoom=2;
+  renderer.centerOn(...state.entrance);
+  refreshGuide();
+};
+$('guideResume').onclick=()=>{goalToast.hidden=false;refreshGuide();};
 
 function updateSlowHud() {
   if (!state) return;
@@ -518,8 +593,8 @@ function renderBuildBox() {
     btn.className = 'build-btn' + (id === buildSel ? ' on' : '');
     btn.dataset.build = id;
     const costStr = Object.entries(info.cost).map(([k, v]) => `${v}${RESOURCE_NAMES[k]}`).join(' ');
-    btn.innerHTML = `<b>${info.name}</b><small>${costStr}</small>`;
-    btn.onclick = () => { buildSel = id; audio.click(); renderBuildBox(); };
+    btn.innerHTML = `<b>${id===BUILD.LAMP?lampIcon+' ':''}${info.name}</b><small>${costStr}</small>`;
+    btn.onclick = () => { buildSel = id; audio.click(); renderBuildBox(); refreshGuide(); };
     buildBox.appendChild(btn);
   }
 }
@@ -691,7 +766,7 @@ function setTool(t) {
   tool = t;
   for (const b of document.querySelectorAll('#toolBox [data-tool]')) b.classList.toggle('on', b.dataset.tool === t);
   buildBox.hidden = t !== 'build';
-  if (state) renderer.setHover(null);
+  if (state) { renderer.setHover(null); refreshGuide(); }
   audio.click();
 }
 
@@ -710,6 +785,7 @@ function init() {
   field.addEventListener('wheel', onWheel, { passive: false });
   field.addEventListener('contextmenu', (e) => e.preventDefault());
   renderer.resize();
+  new ResizeObserver(()=>{ renderer.resize(); if(state) refreshGuide(); }).observe(field);
   window.addEventListener('resize', () => renderer.resize());
 
   // 顶栏
@@ -742,7 +818,7 @@ function init() {
   for (const b of document.querySelectorAll('#toolBox [data-tool]')) b.onclick = () => setTool(b.dataset.tool);
   $('btnZoomIn').onclick = () => renderer.zoomAt(field.clientWidth / 2, field.clientHeight / 2, 1.2);
   $('btnZoomOut').onclick = () => renderer.zoomAt(field.clientWidth / 2, field.clientHeight / 2, 1 / 1.2);
-  $('goalClose').onclick = () => { goalToast.hidden = true; };
+  $('goalClose').onclick = () => { goalToast.hidden = true; refreshGuide(); };
 
   // 页签
   for (const b of document.querySelectorAll('#tabs [data-tab]')) {
