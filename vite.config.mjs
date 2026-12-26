@@ -10,6 +10,7 @@ export default defineConfig(({ mode }) => ({
           input: {
             games: 'index.html',
             redline: 'redline/index.html',
+            stoneheart: 'stoneheart/index.html',
             windward: 'windward/index.html',
           },
         },

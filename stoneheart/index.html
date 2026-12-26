@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>岩心纪 · 像素矿洞聚落模拟</title>
+<meta name="description" content="《岩心纪》是一款原创中文网页聚落模拟：拖划开凿深蓝岩层，安排农田、床、工坊与水坝，具名居民自主寻路分工。涌泉洞引泉灌田，灰烬脊避瓦斯塌方——水能养地，也能冲路。" />
+<meta name="theme-color" content="#0d1420" />
+<link rel="canonical" href="https://3we.org/stoneheart/" />
+<meta property="og:type" content="website" />
+<meta property="og:site_name" content="3we.org 游戏集" />
+<meta property="og:title" content="岩心纪 · 像素矿洞聚落模拟" />
+<meta property="og:description" content="拖划开凿岩层，引泉灌田、筑坝蓄洪；具名居民自主分工，洪水灌溉又阻路。两张地图：涌泉洞与灰烬脊。" />
+<meta property="og:url" content="https://3we.org/stoneheart/" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="岩心纪 · 像素矿洞聚落模拟" />
+<meta name="twitter:description" content="拖划开凿岩层，引泉灌田、筑坝蓄洪；具名居民自主分工。涌泉洞与灰烬脊两张地图。" />
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "VideoGame",
+  "name": "岩心纪",
+  "alternateName": "Stoneheart",
+  "url": "https://3we.org/stoneheart/",
+  "description": "原创中文网页聚落模拟：拖划开凿像素矿洞，安排农田、床、工坊与水坝，具名居民自主寻路分工；洪水灌溉又阻路，采矿生产与风险并存。",
+  "inLanguage": "zh-CN",
+  "playMode": "SinglePlayer",
+  "applicationCategory": "Game",
+  "genre": ["模拟", "策略", "像素"],
+  "author": { "@type": "Organization", "name": "3we.org" }
+}
+</script>
+<link rel="stylesheet" href="./stoneheart.css" />
+</head>
+<body>
+<div id="app">
+  <header id="topbar">
+    <div id="brand">岩心纪<span id="mapTag"></span></div>
+    <div id="resBar" aria-label="资源"></div>
+    <div id="clockBox"><span id="dayLabel">第 1 天</span><span id="timeLabel"></span></div>
+    <div id="speedBox" role="group" aria-label="速度">
+      <button id="btnPause" title="暂停 / 继续（空格）">⏸</button>
+      <button data-speed="1" class="on">1×</button>
+      <button data-speed="2">2×</button>
+      <button data-speed="4">4×</button>
+      <button data-speed="16">16×</button>
+    </div>
+    <div id="menuBox">
+      <button id="btnFront" hidden>战场</button>
+      <button id="btnSave" title="保存到此浏览器">存档</button>
+      <button id="btnLoad" title="读取存档">读档</button>
+      <button id="btnRestart" title="重新开始">重开</button>
+      <button id="btnMode" title="目标 / 沙盒">目标</button>
+      <button id="btnHelp" title="玩法说明">帮助</button>
+      <button id="btnMute" title="声音开关">🔊</button>
+      <button id="btnMaps" title="选择地图">地图</button>
+      <button id="btnSide" title="面板">☰</button>
+    </div>
+  </header>
+
+  <div id="main">
+    <div id="stage">
+      <canvas id="field" aria-label="矿洞地图"></canvas>
+      <div id="goalToast" hidden>
+        <div class="gt-head"><b id="goalTitle"></b><button id="goalClose" aria-label="关闭">×</button></div>
+        <div id="goalDesc"></div>
+        <div id="goalHint"></div>
+      </div>
+      <div id="zoomBox">
+        <button id="btnZoomIn" aria-label="放大">＋</button>
+        <button id="btnZoomOut" aria-label="缩小">－</button>
+      </div>
+      <div id="toast" hidden></div>
+    </div>
+
+    <aside id="side">
+      <nav id="tabs" role="tablist">
+        <button data-tab="goal" class="on">目标</button>
+        <button data-tab="res">居民</button>
+        <button data-tab="council">议事</button>
+        <button data-tab="lineage">族谱</button>
+        <button data-tab="envoys">外交</button>
+        <button data-tab="log">事件</button>
+        <button data-tab="craft">锻造</button>
+        <button id="closeSide" aria-label="收起侧栏">×</button>
+      </nav>
+      <div id="tabGoal" class="tabpane on"></div>
+      <div id="tabRes" class="tabpane"></div>
+      <div id="tabCouncil" class="tabpane"></div>
+      <div id="tabLineage" class="tabpane"></div>
+      <div id="tabEnvoys" class="tabpane"></div>
+      <div id="tabLog" class="tabpane"></div>
+      <div id="tabCraft" class="tabpane"></div>
+      <div id="inspectBox" hidden></div>
+    </aside>
+  </div>
+
+  <footer id="toolbar">
+    <div id="toolBox" role="group" aria-label="工具">
+      <button data-tool="dig" class="on">⛏ 开凿</button>
+      <button data-tool="build">🔨 建造</button>
+      <button data-tool="remove">✕ 拆除</button>
+      <button data-tool="inspect">🔍 查看</button>
+    </div>
+    <div id="buildBox" hidden></div>
+  </footer>
+</div>
+
+<dialog id="frontDialog" aria-label="三岔峡谷战场">
+  <header><b>三岔峡谷</b><span id="frontClock"></span><div id="frontSpeed"></div>
+    <button id="frontSave">存档</button><button id="frontBack">返回聚落</button>
+  </header>
+  <canvas id="pass" width="960" height="480" aria-label="北中南三路战场"></canvas>
+  <div id="frontRoster"></div>
+  <div id="orders"></div>
+  <p>点选我方队员下令。改道须返回己方岔口。夺取至少一面旗后抵达敌门，攻破村门即兼并。撤出后本战无法再入场。</p>
+</dialog>
+<dialog id="mapDialog">
+  <form method="dialog">
+    <h2>选择洞窟</h2>
+    <p class="dlg-sub">两张独立地图，各自的目标链与风险。进度分别存档。</p>
+    <div id="mapCards"></div>
+    <div class="dlg-row">
+      <button value="cancel" class="ghost" id="mapCancel">关闭</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="helpDialog">
+  <form method="dialog">
+    <h2>玩法说明</h2>
+    <div id="helpBody">
+      <h3>目标</h3>
+      <p>带领一小群具名居民在地下洞窟立足：开凿、照明、安眠、种田、引水、锻造，最终吸引新居民加入。右侧「目标」页给出当前目标与提示，达成后自动进入下一环。</p>
+      <h3>开凿与建造</h3>
+      <p>按住鼠标（或手指）在岩层上<b>拖动</b>即可开凿；从已有地面往深处挖。底部选择「建造」放置琥珀灯、农田、床、工坊、水坝、石墙。「拆除」可回收半数石料。</p>
+      <h3>水的规则</h3>
+      <p>涌泉与渗水会流动：凿渠可<b>引水灌田</b>（旱田以 52% 速度生长，湿度达到 25 后全速生长），筑坝可<b>蓄洪成池</b>。但水也会淹没巷道、阻断去路——水深超过居民承受度会有溺水风险。水既能养地，也能冲路。</p>
+      <h3>世代与分村</h3>
+      <p>一日一岁。18 岁成年，60 岁后工作逐年减慢。18 至 45 岁的互信伴侣在健康、粮食和住房允许时可孕育下一代，次日出生。每村最多容纳两名与家人同住的额外居民。逝者留在族谱里，点击姓名可追溯亲属。</p>
+      <p>人口达到 7 人后，家庭可能因床位紧张、政见或田租纠纷申请分村。储备石料和岩麦，在「族谱」批准迁移，或等待申请持续三年。每张地图最多两个村，切换村落时另一村仍会发展。重开会重置该地图的所有村落。</p>
+      <h3>跨村贸易与战争</h3>
+      <p>分村后，打开「外交」选择货物。每批等值，岩麦 3、石料 6、煤炭 3、铁矿 2 或琥珀 1。每村每天可主动行动一次。开放商路时村民会自动补粮、交换余货。关系达到 40 可结盟，达到 60 两村会自动缔约。</p>
+      <p>互助盟约让缺粮村获得无偿援助。封锁、缺粮和制度分歧会增加敌意，亲属和师承可缓和关系。关系跌至 −60 时，持续封锁、纠纷或饥荒可能引发战争。</p>
+      <p>宣战后双方在三岔峡谷实时行军。每名战士消耗 1 岩麦，可配 1 铁矿。选择路线、驻守或撤回。夺旗后持续攻门即可兼并。守村石墙最多提供 4 点防御。撤离、求和或 120 秒补给耗尽将停战五天。退出战场界面不暂停模拟。</p>
+      <p>兼并后，属地居民、族谱与私人田契保留。每日从超过两轮口粮和 12 石料的部分上缴最多 2 岩麦和 4 石料。主村可在外交页调拨物资或恢复属地自治。</p>
+      <h3>议事与田契</h3>
+      <p>互相信任的居民多次相遇，有两张床就有机会成家。新居民可成为义亲。熟练者会带徒，授课八次后出师。技能加快工作，师傅可用贡献抵扣授课体力。</p>
+      <p>家户倾向家产制。有工坊时，专职工人、出师者和带徒者倾向行会制。出现租约争议时，代收者会转向公地派。打开「议事」可提案，过半通过。恢复公地制会取消全部田契。</p>
+      <p>粮食统一入仓。家产制和行会制下，首收者领契。每次收割获 2 点贡献，代收需分 1 点给持契人。请双方信任的外户居民调解可退租并保留共耕权。强制归公会损害关系。</p>
+      <h3>风险</h3>
+      <p>辉岩/烬岩开凿可能<b>塌方</b>；瓦斯囊（冒泡岩层）凿穿会<b>爆燃</b>；含水层凿穿会<b>溃水</b>。深层更富饶也更危险。</p>
+      <h3>居民</h3>
+      <p>居民自主寻路分工：饿了找粮、累了找床、有活就干。可在「居民」页手动指派分工（自动/农作/采矿）。自动分工在石料达到 48 时停止采矿，指定矿工会继续挖掘。</p>
+      <h3>粮仓与人情</h3>
+      <p>开局先建三块旱田，指定一人农作。每日超过安全储量的岩麦会损失一半。迁入需要空床、余粮、好心情，以及连续记账三天后的平均收成与田地产能都够养活新增人口。</p>
+      <p>一起劳动、休息或照顾伤员会建立信任。互信的邻居一起做同类工作时效率提高 25%。缺粮时有人会分出口粮，也可能因分配不均结怨。心情低于 35 时效率下降 25%。</p>
+      <h3>操作</h3>
+      <p><b>空格</b>暂停 · <b>1/2/3</b> 倍速 · <b>方向键</b>平移 · <b>滚轮/＋－</b>缩放 · <b>右键拖动</b>平移 · 触屏双指平移缩放。进度自动存档（每 30 游戏秒及暂停时），也可手动存档/读档。</p>
+    </div>
+    <div class="dlg-row"><button value="close">知道了</button></div>
+  </form>
+</dialog>
+
+<dialog id="confirmDialog">
+  <form method="dialog">
+    <h2 id="confirmTitle">确认</h2>
+    <p id="confirmBody"></p>
+    <div class="dlg-row">
+      <button value="cancel" class="ghost">取消</button>
+      <button value="ok" id="confirmOk">确定</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="./play.mjs" type="module"></script>
+</body>
+</html>

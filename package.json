@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "description": "Threedog browser games, starting with Windward",
   "scripts": {
-    "test": "node --test test/*.test.mjs",
+    "test": "node --test test/*.test.mjs stoneheart/test/*.test.mjs",
     "dev": "vite --host 127.0.0.1",
     "build": "vite build",
     "test:browser": "playwright test",
